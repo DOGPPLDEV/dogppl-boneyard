@@ -26,6 +26,9 @@ import {
   isImage,
   isVideo,
 } from '@/lib/media';
+import { REQUEST_TYPES, loadRequests, createRequest, notifySlack } from '@/lib/requests';
+import { supabase } from '@/lib/supabase';
+import { displayNameFor } from '@/lib/users';
 
 const EMPTY_DRAFT = {
   id: '',
@@ -75,7 +78,7 @@ const TIER_TOOLTIP = [
   { tier: 'T3 (Low lift)', body: 'Fast-turn, repeatable. 0–3 day lead. Single images, simple Reels, templates. Typical budget: under $500 / mostly internal team time.' },
 ];
 
-export default function ConceptModal({ open, concept, byId, allConcepts = [], placementCount = 0, userMap = {}, onClose, onSaved, onDeleted, onDuplicated }) {
+export default function ConceptModal({ open, concept, byId, allConcepts = [], placementCount = 0, userMap = {}, requestFlag = null, onClose, onSaved, onDeleted, onDuplicated }) {
   const isNew = !concept;
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [deployments, setDeployments] = useState([]);
@@ -341,6 +344,15 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
         </Field>
 
         {!isNew && <MediaSection conceptId={draft.id} />}
+
+        {!isNew && (
+          <RequestSection
+            concept={concept}
+            byId={byId}
+            userMap={userMap}
+            highlightOpen={requestFlag === 'open'}
+          />
+        )}
 
         {!isNew && (
           <div className="mt-6 pt-5 border-t border-subtle">
@@ -757,4 +769,154 @@ function formatBytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function RequestSection({ concept, byId, userMap, highlightOpen }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busyType, setBusyType] = useState(null);
+  const [error, setError] = useState(null);
+  const [currentUserId, setCurrentUserId] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!supabase) { setLoading(false); return; }
+      const { data } = await supabase.auth.getUser();
+      if (!cancelled) setCurrentUserId(data?.user?.id || null);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    loadRequests(concept?.id).then(rows => {
+      if (!cancelled) { setItems(rows); setLoading(false); }
+    }).catch(err => {
+      if (!cancelled) { setError(err.message || String(err)); setLoading(false); }
+    });
+    return () => { cancelled = true; };
+  }, [concept?.id]);
+
+  const openByType = {};
+  for (const r of items) {
+    if (r.status === 'open' && !openByType[r.type]) openByType[r.type] = r;
+  }
+
+  async function submit(type) {
+    if (!concept?.id) return;
+    setBusyType(type);
+    setError(null);
+    const { data: row, error: insertErr } = await createRequest({ conceptId: concept.id, type });
+    if (insertErr) {
+      setError(insertErr.message?.includes('uniq_concept_requests_open_type')
+        ? 'There is already an open request of this type for this concept.'
+        : (insertErr.message || String(insertErr)));
+      setBusyType(null);
+      return;
+    }
+    const requesterLabel = displayNameFor(userMap, row.requested_by) || 'someone';
+    const { error: slackErr } = await notifySlack({
+      request: row,
+      concept,
+      byId,
+      requesterLabel,
+      appOrigin: window.location.origin,
+    });
+    if (slackErr) {
+      // Non-fatal: keep the DB row, just tell the user Slack didn't fire.
+      setError(`Request saved, but Slack notification failed: ${slackErr.message}`);
+    }
+    setItems(prev => [row, ...prev]);
+    setBusyType(null);
+  }
+
+  return (
+    <div
+      className={`mt-6 pt-5 border-t transition-colors ${
+        highlightOpen ? 'border-grass-bright' : 'border-subtle'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-bone-dim">
+          Requests
+        </h3>
+        {highlightOpen && (
+          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-grass-bright">
+            Open request highlighted
+          </span>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="font-display italic text-bone-dim text-[13px] py-2">Loading requests…</div>
+      ) : items.length === 0 ? (
+        <div className="font-display italic text-bone-dim text-[13px] py-2">No requests yet.</div>
+      ) : (
+        <ul className="flex flex-col gap-2 mb-3">
+          {items.map(r => (
+            <RequestRow key={r.id} request={r} userMap={userMap} highlight={highlightOpen && r.status === 'open'} />
+          ))}
+        </ul>
+      )}
+
+      {error && (
+        <div className="mt-2 text-rust text-xs border border-rust/30 px-3 py-2">{error}</div>
+      )}
+
+      <div className="flex flex-col sm:flex-row gap-2 mt-2">
+        {Object.entries(REQUEST_TYPES).map(([type, meta]) => {
+          const alreadyOpen = Boolean(openByType[type]);
+          const disabled = busyType !== null || alreadyOpen;
+          return (
+            <button
+              key={type}
+              type="button"
+              disabled={disabled}
+              onClick={() => submit(type)}
+              className="flex-1 min-h-[44px] bg-grass hover:bg-grass-bright text-brand-bone font-mono text-[11px] uppercase tracking-[0.12em] px-4 py-3 transition-colors disabled:opacity-50"
+            >
+              {busyType === type
+                ? 'Sending…'
+                : alreadyOpen
+                  ? `${meta.label} · pending`
+                  : `+ ${meta.label}`}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function RequestRow({ request, userMap, highlight }) {
+  const requester = displayNameFor(userMap, request.requested_by) || '—';
+  const isOpen = request.status === 'open';
+  const typeLabel = REQUEST_TYPES[request.type]?.label || request.type;
+  return (
+    <li
+      className={`flex items-center justify-between gap-3 border px-3 py-2 ${
+        highlight ? 'border-grass-bright bg-paw-elev' : 'border-subtle'
+      }`}
+    >
+      <div className="text-[13px] text-bone flex items-center gap-2 flex-wrap">
+        <span
+          className="font-mono text-[9px] uppercase tracking-[0.18em] px-2 py-[3px] border"
+          style={
+            isOpen
+              ? { color: 'var(--grass-bright)', borderColor: 'var(--grass-bright)' }
+              : { color: 'var(--bone-dim)', borderColor: 'var(--bone-dim)' }
+          }
+        >
+          {isOpen ? 'Open' : 'Resolved'}
+        </span>
+        <span>{typeLabel}</span>
+        <span className="text-bone-dim text-[12px]">· by {requester}</span>
+      </div>
+      <span className="font-mono text-[10px] text-bone-dim whitespace-nowrap">
+        {relativeTime(request.created_at)}
+      </span>
+    </li>
+  );
 }

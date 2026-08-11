@@ -24,6 +24,7 @@ function Vault() {
   const router = useRouter();
   const params = useSearchParams();
   const wantedConceptId = params.get('concept');
+  const requestFlag = params.get('request');
 
   const [concepts, setConcepts] = useState([]);
   const [deployCounts, setDeployCounts] = useState({});
@@ -196,6 +197,7 @@ function Vault() {
         allConcepts={concepts}
         placementCount={editingConcept ? (placementCounts[editingConcept.id] || 0) : 0}
         userMap={userMap}
+        requestFlag={requestFlag}
         onClose={closeModal}
         onSaved={onSaved}
         onDuplicated={onDuplicated}
