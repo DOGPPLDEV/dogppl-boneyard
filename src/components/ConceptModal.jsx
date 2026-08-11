@@ -158,9 +158,15 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
       series: draft.series.trim() || null,
       target_date: draft.target_date || null,
     };
-    const { error } = await saveConcept(payload, { isNew });
+    const { error, autoPlace } = await saveConcept(payload, { isNew });
     setSaving(false);
     if (error) { setError(error.message); return; }
+    if (autoPlace?.error) {
+      // Save succeeded but the calendar write failed. Warn in-modal but
+      // still hand the saved concept up so the grid refreshes.
+      const msg = autoPlace.error.message || String(autoPlace.error);
+      setError(`Concept saved, but calendar auto-place failed: ${msg}. The concept is still approved — you can drag it onto a day in the calendar manually.`);
+    }
     // For a freshly created concept, hand the parent a flag so it can
     // keep the modal open and transition into edit state in place
     // (exposing the media section, deployment log, etc.) instead of

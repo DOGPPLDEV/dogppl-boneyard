@@ -228,30 +228,34 @@ export async function saveConcept(detail, { isNew = false } = {}) {
   if (res.error) return res;
 
   // Auto-place on calendar when a concept is saved as `approved` with a
-  // target_date set and no existing placement. Non-fatal: if this fails,
-  // the concept still saves and the user just doesn't get the calendar
-  // shortcut. The existing sync_concept_is_scheduled trigger will flip
-  // is_scheduled once the placement lands.
+  // target_date set and no existing placement. Non-fatal to the save
+  // itself, but the caller receives the error so it can surface a
+  // warning in the modal instead of failing silently. The existing
+  // sync_concept_is_scheduled trigger will flip is_scheduled once the
+  // placement lands.
+  let autoPlace = null;
   try {
-    await autoPlaceIfNeeded({
+    autoPlace = await autoPlaceIfNeeded({
       conceptId: payload.id,
       status: payload.status,
       targetDate: payload.target_date,
     });
   } catch (err) {
-    console.warn('[concepts] auto-place skipped:', err?.message || err);
+    console.error('[concepts] auto-place failed:', err);
+    autoPlace = { error: err };
   }
 
-  return res;
+  return { ...res, autoPlace };
 }
 
 // Convert an ISO date string (YYYY-MM-DD from the HTML date input) into
 // the calendar_state placement key format `day-YYYY-M-D` with the month
-// zero-indexed to match the calendar app's convention. Returns null on
-// bad input.
+// zero-indexed to match the calendar app's convention. Accepts a
+// trailing time portion (e.g. "2026-08-15T00:00:00Z") in case a caller
+// hands us a full timestamp. Returns null on bad input.
 export function targetDateToDayKey(dateStr) {
   if (!dateStr) return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr));
   if (!m) return null;
   const year = Number(m[1]);
   const month = Number(m[2]) - 1;
@@ -298,10 +302,22 @@ async function autoPlaceIfNeeded({ conceptId, status, targetDate }) {
   const existing = Array.isArray(placements[dayKey]) ? placements[dayKey] : [];
   const nextPlacements = { ...placements, [dayKey]: [...existing, conceptId] };
 
-  const { error: upsertErr } = await supabase
-    .from('calendar_state')
-    .upsert({ id: 1, placements: nextPlacements });
-  if (upsertErr) throw upsertErr;
+  // Prefer UPDATE over UPSERT: calendar_state.id=1 is seeded once by the
+  // calendar app and never inserted at runtime. RLS on the table almost
+  // certainly permits UPDATE for authenticated users but may not permit
+  // INSERT, which is what an .upsert() attempts under the hood.
+  if (row) {
+    const { error: updErr } = await supabase
+      .from('calendar_state')
+      .update({ placements: nextPlacements })
+      .eq('id', 1);
+    if (updErr) throw updErr;
+  } else {
+    const { error: insErr } = await supabase
+      .from('calendar_state')
+      .insert({ id: 1, placements: nextPlacements });
+    if (insErr) throw insErr;
+  }
   return { placed: dayKey };
 }
 
