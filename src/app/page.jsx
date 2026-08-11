@@ -9,6 +9,8 @@ import ConceptCard from '@/components/ConceptCard';
 import ConceptModal from '@/components/ConceptModal';
 import FooterUtility from '@/components/FooterUtility';
 import { loadConcepts, loadPlacementData, loadAllDeployments, filterAndSearch, byNumber, compareForGrid, getComparator } from '@/lib/concepts';
+import { loadUserDisplayMap, displayNameFor } from '@/lib/users';
+import { supabase } from '@/lib/supabase';
 
 export default function Page() {
   return (
@@ -28,6 +30,8 @@ function Vault() {
   const [allDeployments, setAllDeployments] = useState([]);
   const [placementCounts, setPlacementCounts] = useState({});
   const [priorityIds, setPriorityIds] = useState(new Set());
+  const [userMap, setUserMap] = useState({});
+  const [currentUserId, setCurrentUserId] = useState(null);
   const [filters, setFilters] = useState({ pillar: [], status: 'all', tier: 'all', scheduled: 'all', prioritizing: false, sort: 'newest' });
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -37,18 +41,33 @@ function Vault() {
 
   useEffect(() => { refresh(); }, []);
 
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getUser().then(({ data }) => {
+      setCurrentUserId(data?.user?.id || null);
+    });
+  }, []);
+
+  async function signOut() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    // AuthGate will observe the session change and swap back to the Login screen.
+  }
+
   async function refresh() {
     setLoading(true);
     try {
-      const [data, places, deps] = await Promise.all([
+      const [data, places, deps, users] = await Promise.all([
         loadConcepts(),
         loadPlacementData(),
         loadAllDeployments(),
+        loadUserDisplayMap(),
       ]);
       setConcepts(data);
       setPlacementCounts(places.counts);
       setPriorityIds(places.priorityIds);
       setAllDeployments(deps);
+      setUserMap(users);
       const counts = {};
       for (const row of deps || []) counts[row.concept_id] = (counts[row.concept_id] || 0) + 1;
       setDeployCounts(counts);
@@ -121,7 +140,13 @@ function Vault() {
 
   return (
     <>
-      <HeaderSection concepts={concepts} deployments={allDeployments} onAddConcept={openNew} />
+      <HeaderSection
+        concepts={concepts}
+        deployments={allDeployments}
+        onAddConcept={openNew}
+        currentUserLabel={displayNameFor(userMap, currentUserId)}
+        onSignOut={signOut}
+      />
 
       <FilterRow
         filters={filters}
@@ -170,6 +195,7 @@ function Vault() {
         byId={editingByNumber}
         allConcepts={concepts}
         placementCount={editingConcept ? (placementCounts[editingConcept.id] || 0) : 0}
+        userMap={userMap}
         onClose={closeModal}
         onSaved={onSaved}
         onDuplicated={onDuplicated}

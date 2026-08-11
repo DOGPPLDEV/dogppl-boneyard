@@ -214,9 +214,16 @@ export function genConceptId() {
   return `c-${rand}`;
 }
 
-export async function saveConcept(detail) {
+export async function saveConcept(detail, { isNew = false } = {}) {
   if (!supabase) return { error: null };
-  const payload = { ...detail, updated_at: new Date().toISOString() };
+  const { data: userData } = await supabase.auth.getUser();
+  const uid = userData?.user?.id ?? null;
+  const payload = {
+    ...detail,
+    updated_at: new Date().toISOString(),
+    updated_by: uid,
+  };
+  if (isNew && uid) payload.created_by = uid;
   return await supabase.from('concept_details').upsert(payload);
 }
 
@@ -304,7 +311,7 @@ export async function duplicateConcept(source, allConcepts) {
     status: 'sketch',
     is_scheduled: false,
   };
-  const { error } = await saveConcept(payload);
+  const { error } = await saveConcept(payload, { isNew: true });
   if (error) return { error };
   return { concept: { ...payload, updated_at: new Date().toISOString() } };
 }

@@ -5,7 +5,7 @@ import { pillarLabel } from '@/lib/pillars';
 
 const QUARTER_LABELS = ['Q1', 'Q2', 'Q3', 'Q4'];
 
-export default function HeaderSection({ concepts, deployments = [], onAddConcept }) {
+export default function HeaderSection({ concepts, deployments = [], onAddConcept, currentUserLabel = null, onSignOut }) {
   const total = concepts.length;
   const bars = pillarBalance(concepts);
   const budget = computeBudgetSummary(concepts, deployments);
@@ -13,7 +13,24 @@ export default function HeaderSection({ concepts, deployments = [], onAddConcept
   const hasAnyBudgetSignal = budget.ytd > 0 || budget.allocated > 0;
 
   return (
-    <header className="px-6 sm:px-12 pt-14 pb-8 border-b border-subtle">
+    <header className="border-b border-subtle">
+      {onSignOut && (
+        <div className="px-6 sm:px-12 pt-4 pb-2 flex items-center justify-end gap-3 flex-wrap">
+          {currentUserLabel && (
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-bone-dim truncate max-w-[200px]">
+              Signed in as {currentUserLabel}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="font-mono text-[10px] uppercase tracking-[0.18em] text-mud hover:text-bone border border-mud hover:border-bone px-3 py-2 transition-colors min-h-[44px] sm:min-h-0 sm:py-1.5"
+          >
+            Sign out
+          </button>
+        </div>
+      )}
+    <div className="px-6 sm:px-12 pt-6 pb-8">
       <div className="flex flex-wrap items-end justify-between gap-8">
         <div>
           <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-mud">
@@ -99,6 +116,7 @@ export default function HeaderSection({ concepts, deployments = [], onAddConcept
           </div>
         </div>
       </div>
+    </div>
     </header>
   );
 }

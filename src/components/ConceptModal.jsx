@@ -75,7 +75,7 @@ const TIER_TOOLTIP = [
   { tier: 'T3 (Low lift)', body: 'Fast-turn, repeatable. 0–3 day lead. Single images, simple Reels, templates. Typical budget: under $500 / mostly internal team time.' },
 ];
 
-export default function ConceptModal({ open, concept, byId, allConcepts = [], placementCount = 0, onClose, onSaved, onDeleted, onDuplicated }) {
+export default function ConceptModal({ open, concept, byId, allConcepts = [], placementCount = 0, userMap = {}, onClose, onSaved, onDeleted, onDuplicated }) {
   const isNew = !concept;
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [deployments, setDeployments] = useState([]);
@@ -152,7 +152,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
       asset_links: draft.asset_links.trim() || null,
       series: draft.series.trim() || null,
     };
-    const { error } = await saveConcept(payload);
+    const { error } = await saveConcept(payload, { isNew });
     setSaving(false);
     if (error) { setError(error.message); return; }
     // For a freshly created concept, hand the parent a flag so it can
@@ -252,9 +252,13 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
             </button>
           )}
         </div>
-        <h2 className="font-display text-4xl font-light tracking-[-0.02em] opsz-72 mb-8">
+        <h2 className="font-display text-4xl font-light tracking-[-0.02em] opsz-72 mb-2">
           {isNew ? 'Add to the Boneyard' : (concept.title || '(untitled)')}
         </h2>
+        {!isNew && (
+          <EditedBy concept={concept} userMap={userMap} className="mb-8" />
+        )}
+        {isNew && <div className="mb-8" />}
 
         <Field label="Concept Name">
           <Input value={draft.title} onChange={v => set('title', v)} placeholder='e.g. "Worth It"' />
@@ -570,6 +574,35 @@ function formatDate(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function relativeTime(iso) {
+  if (!iso) return '';
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return '';
+  const diff = Math.max(0, Date.now() - then);
+  const min = Math.round(diff / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.round(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.round(hr / 24);
+  if (day < 30) return `${day}d ago`;
+  return formatDate(iso);
+}
+
+function EditedBy({ concept, userMap, className = '' }) {
+  const editorId = concept?.updated_by || concept?.created_by;
+  const editor = editorId ? userMap?.[editorId] : null;
+  const name = editor?.display_name || editor?.email || null;
+  const when = concept?.updated_at ? relativeTime(concept.updated_at) : '';
+  if (!name && !when) return null;
+  return (
+    <div className={`font-mono text-[10px] uppercase tracking-[0.18em] text-bone-dim ${className}`}>
+      {name ? `Edited by ${name}` : 'Edited'}
+      {when ? ` · ${when}` : ''}
+    </div>
+  );
 }
 
 function MediaSection({ conceptId }) {
