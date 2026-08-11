@@ -24,7 +24,7 @@ export default function FilterRow({ filters, setFilters, search, setSearch }) {
   return (
     <div
       className="sticky top-0 z-10 px-6 sm:px-12 py-5 flex flex-col gap-3 border-b border-subtle"
-      style={{ background: 'rgba(24,24,24,0.92)', backdropFilter: 'blur(12px)' }}
+      style={{ background: 'rgba(243,241,238,0.92)', backdropFilter: 'blur(12px)' }}
     >
       <div className="flex flex-wrap items-center gap-6">
         <div className="flex items-center gap-2 flex-wrap">

@@ -110,17 +110,17 @@ function BalanceBar({ pillar, count, target, state }) {
     state === 'match' ? 'var(--grass-bright)' :
                         'var(--grass)';
   return (
-    <div className="relative bg-paw-card border border-subtle overflow-hidden flex flex-col justify-between px-1.5 py-1">
+    <div className="relative bg-brand-paw border border-strong overflow-hidden flex flex-col justify-between px-1.5 py-1">
       <div
         className="absolute inset-x-0 bottom-0 transition-[height] duration-[400ms] ease-out"
         style={{ height: `${heightPct}%`, background: fillBg }}
       />
-      <span className="relative z-10 font-mono text-[9px] uppercase tracking-[0.1em] text-bone">
+      <span className="relative z-10 font-mono text-[9px] uppercase tracking-[0.1em] text-brand-bone">
         {pillarLabel(pillar)}
       </span>
-      <span className="relative z-10 font-display text-sm text-bone font-normal">
+      <span className="relative z-10 font-display text-sm text-brand-bone font-normal">
         {count}
-        <span className="font-display text-[10px] text-bone-dim ml-0.5">/{target}</span>
+        <span className="font-display text-[10px] text-sand ml-0.5">/{target}</span>
       </span>
     </div>
   );
@@ -131,17 +131,17 @@ function QuarterBar({ label, amount, max, isCurrent }) {
   const fillBg = isCurrent ? 'var(--grass-bright)' : 'var(--mud)';
   return (
     <div
-      className="relative bg-paw-card border overflow-hidden flex flex-col justify-between px-1.5 py-1"
+      className="relative bg-brand-paw border overflow-hidden flex flex-col justify-between px-1.5 py-1"
       style={{ borderColor: isCurrent ? 'var(--grass-bright)' : 'var(--border-strong)' }}
     >
       <div
         className="absolute inset-x-0 bottom-0 transition-[height] duration-[400ms] ease-out"
         style={{ height: `${heightPct}%`, background: fillBg, opacity: isCurrent ? 1 : 0.55 }}
       />
-      <span className="relative z-10 font-mono text-[9px] uppercase tracking-[0.1em] text-bone">
+      <span className="relative z-10 font-mono text-[9px] uppercase tracking-[0.1em] text-brand-bone">
         {label}
       </span>
-      <span className="relative z-10 font-display text-[11px] text-bone font-normal whitespace-nowrap">
+      <span className="relative z-10 font-display text-[11px] text-brand-bone font-normal whitespace-nowrap">
         {amount > 0 ? formatShortUSD(amount) : '—'}
       </span>
     </div>

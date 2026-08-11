@@ -74,11 +74,11 @@ export function matchesPillarFilters(rawPillar, selectedChipIds) {
 // Returns CSS color values directly so consumers can inline them.
 export function pillarTagStyle(rawPillar) {
   switch (rawPillar) {
-    case 'DOG':     return { background: 'var(--mud)',       color: 'var(--bone)' };
-    case 'Culture': return { background: 'var(--grass)',     color: 'var(--bone)' };
-    case 'Bond':    return { background: 'var(--rust)',      color: 'var(--bone)' };
-    case 'Edu':     return { background: 'var(--dry-sage)',  color: 'var(--paw)'  };
-    case 'Brand':   return { background: 'var(--bone)',      color: 'var(--paw)'  };
-    default:        return { background: 'rgba(243,241,238,0.06)', color: 'var(--bone)' };
+    case 'DOG':     return { background: 'var(--mud)',        color: 'var(--brand-bone)' };
+    case 'Culture': return { background: 'var(--grass)',      color: 'var(--brand-bone)' };
+    case 'Bond':    return { background: 'var(--rust)',       color: 'var(--brand-bone)' };
+    case 'Edu':     return { background: 'var(--dry-sage)',   color: 'var(--brand-paw)'  };
+    case 'Brand':   return { background: 'var(--brand-paw)',  color: 'var(--brand-bone)' };
+    default:        return { background: 'rgba(24,24,24,0.06)', color: 'var(--bone)' };
   }
 }

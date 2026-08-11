@@ -50,7 +50,7 @@ export default function ConceptCard({ concept, byId, deploymentCount = 0, onOpen
           </Tag>
         )}
         {concept.is_scheduled && status !== 'deployed' && status !== 'buried' && (
-          <Tag style={{ background: 'rgba(229,188,42,0.14)', color: '#E5BC2A' }}>Scheduled</Tag>
+          <Tag style={{ background: 'rgba(164,126,92,0.18)', color: 'var(--mud)' }}>Scheduled</Tag>
         )}
         {deploymentCount > 0 && (
           <Tag>{deploymentCount} deploy{deploymentCount > 1 ? 's' : ''}</Tag>
@@ -61,7 +61,7 @@ export default function ConceptCard({ concept, byId, deploymentCount = 0, onOpen
 }
 
 function Tag({ children, style }) {
-  const defaultStyle = { background: 'rgba(243,241,238,0.06)', color: 'var(--bone)' };
+  const defaultStyle = { background: 'rgba(24,24,24,0.06)', color: 'var(--bone)' };
   return (
     <span
       className="font-mono text-[10px] uppercase tracking-[0.08em] px-2 py-1"

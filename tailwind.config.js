@@ -15,6 +15,8 @@ module.exports = {
         'paw-deep':     'var(--paw-deep)',
         'paw-card':     'var(--paw-card)',
         'paw-elev':     'var(--paw-elev)',
+        'brand-bone':   'var(--brand-bone)',
+        'brand-paw':    'var(--brand-paw)',
         grass:          'var(--grass)',
         'grass-bright': 'var(--grass-bright)',
         mud:            'var(--mud)',

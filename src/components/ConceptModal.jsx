@@ -217,7 +217,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center px-6 py-12 overflow-y-auto"
-      style={{ background: 'rgba(14,14,14,0.85)', backdropFilter: 'blur(8px)' }}
+      style={{ background: 'rgba(24,24,24,0.35)', backdropFilter: 'blur(8px)' }}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="bg-paw-card border border-strong max-w-[720px] w-full p-8 sm:p-12 mb-12 relative">
@@ -235,7 +235,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
             {!isNew && concept?.is_scheduled && draft.status !== 'deployed' && draft.status !== 'buried' && (
               <span
                 className="font-mono text-[10px] uppercase tracking-[0.18em] px-1.5 py-0.5"
-                style={{ background: 'rgba(229,188,42,0.14)', color: '#E5BC2A' }}
+                style={{ background: 'rgba(164,126,92,0.18)', color: 'var(--mud)' }}
               >
                 Scheduled
               </span>

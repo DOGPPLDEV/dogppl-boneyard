@@ -2,22 +2,49 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Color tokens — sourced from the HTML mockup */
+/* Color tokens
+ *
+ * Brand palette (immutable hexes — used where a specific brand color is
+ * required regardless of theme, e.g. text on colored pillar chips):
+ *   Bone  #F3F1EE   Paw #181818
+ *   Grass #565F4E   Grass-bright #7A8870
+ *   Mud   #A47E5C   Sand #BFB3A5   Dry sage #8A9080   Rust #B5532A
+ *
+ * Semantic tokens map component roles (foreground, background, surface,
+ * border) to the palette. In the current light theme, the semantic
+ * `--bone` holds the dark hex (used everywhere as text-bone / border-bone)
+ * and `--paw` holds the light hex (used as bg-paw / page background).
+ * The Tailwind class names are preserved from the previous dark theme;
+ * only the values behind them changed.
+ */
 :root {
-  --bone:          #F3F1EE;
-  --bone-dim:      #C9C5BE;
-  --paw:           #181818;
-  --paw-deep:      #0E0E0E;
-  --paw-card:      #1F1F1E;
-  --paw-elev:      #262624;
-  --grass:         #565F4E;
-  --grass-bright: #7A8870;
-  --mud:           #A47E5C;
-  --sand:          #BFB3A5;
-  --dry-sage:      #8A9080;
-  --rust:          #B5532A;
-  --border:         rgba(243, 241, 238, 0.08);
-  --border-strong:  rgba(243, 241, 238, 0.18);
+  color-scheme: light;
+
+  /* Immutable brand hexes */
+  --brand-bone:         #F3F1EE;
+  --brand-paw:          #181818;
+
+  /* Semantic — foreground / text */
+  --bone:               #181818;        /* primary text */
+  --bone-dim:           #6B6560;        /* muted text (warm gray, AA on Bone bg) */
+
+  /* Semantic — backgrounds / surfaces */
+  --paw:                #F3F1EE;        /* page background */
+  --paw-deep:           #E8E4DE;        /* input / deep surface */
+  --paw-card:           #EAE6DF;        /* card surface */
+  --paw-elev:           #DED9D0;        /* elevated / hover surface */
+
+  /* Accent aliases — brand colors used as-is on both themes */
+  --grass:              #565F4E;
+  --grass-bright:       #7A8870;
+  --mud:                #A47E5C;
+  --sand:               #BFB3A5;
+  --dry-sage:           #8A9080;
+  --rust:               #B5532A;
+
+  /* Borders — dark ink on light UI */
+  --border:             rgba(24, 24, 24, 0.10);
+  --border-strong:      rgba(24, 24, 24, 0.22);
 }
 
 html, body {
@@ -28,11 +55,12 @@ html, body {
   line-height: 1.5;
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   background-image:
-    radial-gradient(ellipse at top,          rgba(86, 95, 78, 0.08),  transparent 60%),
+    radial-gradient(ellipse at top,          rgba(86, 95, 78, 0.05),  transparent 60%),
     radial-gradient(ellipse at bottom right, rgba(164, 126, 92, 0.04), transparent 60%);
   background-attachment: fixed;
 }
