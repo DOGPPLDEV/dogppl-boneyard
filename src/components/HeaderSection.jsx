@@ -23,7 +23,7 @@ export default function HeaderSection({ concepts, deployments = [], onAddConcept
             The <em className="italic font-light text-sand">Boneyard</em>
           </h1>
         </div>
-        <p className="font-display italic font-light text-bone-dim text-base max-w-[320px] text-right leading-snug">
+        <p className="font-display italic font-light text-bone-dim text-base max-w-[320px] text-left md:text-right leading-snug">
           A working archive of every idea worth keeping. Sketch it, approve it, ship it, bury it.
         </p>
       </div>
@@ -49,7 +49,7 @@ export default function HeaderSection({ concepts, deployments = [], onAddConcept
 
         <button
           onClick={onAddConcept}
-          className="bg-bone text-paw font-semibold uppercase tracking-[0.08em] text-[13px] px-7 py-[18px] flex items-center gap-2.5 hover:bg-mud hover:text-bone hover:-translate-y-px transition-all"
+          className="bg-bone text-paw font-semibold uppercase tracking-[0.08em] text-[13px] px-7 py-[18px] w-full md:w-auto flex items-center justify-center md:justify-start gap-2.5 hover:bg-mud hover:text-bone hover:-translate-y-px transition-all"
         >
           <span className="text-lg leading-none font-normal">+</span> New Concept
         </button>

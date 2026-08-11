@@ -67,14 +67,14 @@ export default function FilterRow({ filters, setFilters, search, setSearch }) {
           ]}
         />
 
-        <div className="relative ml-auto">
+        <div className="relative w-full sm:w-auto sm:ml-auto">
           <span className="absolute left-0 top-1/2 -translate-y-1/2 text-base text-bone-dim">⌕</span>
           <input
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search concepts…"
-            className="bg-transparent border-0 border-b border-strong text-bone text-sm pl-6 pr-0 py-2 w-56 outline-none focus:border-b-bone transition-colors placeholder:italic placeholder:text-bone-dim"
+            className="bg-transparent border-0 border-b border-strong text-bone text-base sm:text-sm pl-6 pr-0 py-2 w-full sm:w-56 outline-none focus:border-b-bone transition-colors placeholder:italic placeholder:text-bone-dim"
           />
         </div>
       </div>

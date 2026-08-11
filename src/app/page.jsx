@@ -148,7 +148,7 @@ function Vault() {
           </div>
         )}
         {!loading && !error && filtered.length > 0 && (
-          <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))' }}>
+          <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))' }}>
             {filtered.map(c => (
               <ConceptCard
                 key={c.id}
