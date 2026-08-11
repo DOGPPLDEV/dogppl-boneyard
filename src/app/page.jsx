@@ -8,7 +8,7 @@ import FilterRow from '@/components/FilterRow';
 import ConceptCard from '@/components/ConceptCard';
 import ConceptModal from '@/components/ConceptModal';
 import FooterUtility from '@/components/FooterUtility';
-import { loadConcepts, loadPlacementData, loadAllDeployments, filterAndSearch, byNumber, compareForGrid, getComparator } from '@/lib/concepts';
+import { loadConcepts, loadPlacementData, loadAllDeployments, filterAndSearch, byNumber, compareForGrid, getComparator, setConceptArchived } from '@/lib/concepts';
 import { loadUserDisplayMap, displayNameFor } from '@/lib/users';
 import { supabase } from '@/lib/supabase';
 
@@ -34,7 +34,8 @@ function Vault() {
   const [userMap, setUserMap] = useState({});
   const [currentUserId, setCurrentUserId] = useState(null);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
-  const [filters, setFilters] = useState({ pillar: [], status: 'all', tier: 'all', scheduled: 'all', prioritizing: false, sort: 'newest' });
+  const [filters, setFilters] = useState({ pillar: [], status: 'all', tier: 'all', scheduled: 'all', archive: 'active', prioritizing: false, sort: 'newest' });
+  const [archiveBusyId, setArchiveBusyId] = useState(null);
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [modalConceptId, setModalConceptId] = useState(null); // null = new concept
@@ -154,6 +155,23 @@ function Vault() {
     closeModal();
   }
 
+  // Fired from either the card corner button or the modal footer.
+  // Updates the row locally after Supabase confirms so the grid
+  // (and the pillar/budget totals) recompute immediately.
+  async function onToggleArchive(id, nextArchived) {
+    setArchiveBusyId(id);
+    const { error } = await setConceptArchived(id, nextArchived);
+    setArchiveBusyId(null);
+    if (error) { alert(`Archive failed: ${error.message}`); return; }
+    setConcepts(prev => prev.map(c => c.id === id ? { ...c, is_archived: nextArchived, updated_at: new Date().toISOString() } : c));
+  }
+
+  // Modal path calls into the same handler and closes the modal after.
+  async function onArchiveToggledFromModal(id, nextArchived) {
+    setConcepts(prev => prev.map(c => c.id === id ? { ...c, is_archived: nextArchived, updated_at: new Date().toISOString() } : c));
+    closeModal();
+  }
+
   const filtered = useMemo(() => {
     const list = filterAndSearch(concepts, { ...filters, search, priorityIds });
     return [...list].sort(getComparator(filters.sort));
@@ -207,6 +225,8 @@ function Vault() {
                 byId={byNumber(concepts, c.id)}
                 deploymentCount={deployCounts[c.id] || 0}
                 onOpen={openExisting}
+                onToggleArchive={onToggleArchive}
+                archiveBusy={archiveBusyId === c.id}
               />
             ))}
           </div>
@@ -227,6 +247,7 @@ function Vault() {
         onSaved={onSaved}
         onDuplicated={onDuplicated}
         onDeleted={onDeleted}
+        onArchiveToggled={onArchiveToggledFromModal}
       />
     </>
   );

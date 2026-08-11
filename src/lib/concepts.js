@@ -155,10 +155,13 @@ export function byNumber(concepts, conceptId) {
   return 'BY-' + String(idx + 1).padStart(3, '0');
 }
 
-// Pillar balance — only the 5 core pillars, only active statuses.
+// Pillar balance — only the 5 core pillars, only active statuses,
+// archived concepts excluded (they are shelved and shouldn't skew
+// the 3-2-2-2-1 target).
 export function pillarBalance(concepts) {
   const counts = Object.fromEntries(CORE_PILLARS.map(p => [p, 0]));
   for (const c of concepts) {
+    if (c.is_archived) continue;
     if (!ACTIVE_STATUSES.has(c.status)) continue;
     if (!isCorePillar(c.pillar)) continue;
     counts[c.pillar]++;
@@ -173,9 +176,14 @@ export function pillarBalance(concepts) {
   });
 }
 
-export function filterAndSearch(concepts, { pillar = [], status = 'all', tier = 'all', scheduled = 'all', search = '', prioritizing = false, priorityIds = null } = {}) {
+export function filterAndSearch(concepts, { pillar = [], status = 'all', tier = 'all', scheduled = 'all', archive = 'active', search = '', prioritizing = false, priorityIds = null } = {}) {
   const q = search.trim().toLowerCase();
   return concepts.filter(c => {
+    // Archive filter runs first so the rest of the filters operate on
+    // the correct universe. Default 'active' hides archived.
+    if (archive === 'active' && c.is_archived) return false;
+    if (archive === 'archived' && !c.is_archived) return false;
+    // archive === 'all' → no gating
     if (!matchesPillarFilters(c.pillar, pillar)) return false;
     if (status !== 'all' && c.status !== status) return false;
     if (tier !== 'all' && c.tier !== tier) return false;
@@ -415,6 +423,22 @@ export async function deleteConcept(id) {
   return await supabase.from('concept_details').delete().eq('id', id);
 }
 
+// Flip the soft-archive flag. Also stamps updated_at / updated_by so
+// audit trails and the "Edited by" line reflect the archive action.
+export async function setConceptArchived(id, isArchived) {
+  if (!supabase || !id) return { error: null };
+  const { data: userData } = await supabase.auth.getUser();
+  const uid = userData?.user?.id ?? null;
+  return await supabase
+    .from('concept_details')
+    .update({
+      is_archived: Boolean(isArchived),
+      updated_at: new Date().toISOString(),
+      updated_by: uid,
+    })
+    .eq('id', id);
+}
+
 export async function loadDeployments(conceptId) {
   if (!supabase) return [];
   const { data, error } = await supabase
@@ -456,6 +480,9 @@ export function computeBudgetSummary(concepts, deployments, now = new Date()) {
   let budgetedPublished = 0;
   let allocated = 0;
   for (const c of concepts) {
+    // Archived concepts are shelved and shouldn't influence YTD or
+    // upcoming budget totals.
+    if (c.is_archived) continue;
     if (c.status === 'deployed') {
       published++;
       if (c.budget != null) {

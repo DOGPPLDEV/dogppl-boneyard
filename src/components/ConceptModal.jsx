@@ -15,6 +15,7 @@ import {
   addDeployment,
   removeDeployment,
   genConceptId,
+  setConceptArchived,
 } from '@/lib/concepts';
 import { CORE_PILLARS, pillarLabel } from '@/lib/pillars';
 import {
@@ -79,7 +80,7 @@ const TIER_TOOLTIP = [
   { tier: 'T3 (Low lift)', body: 'Fast-turn, repeatable. 0–3 day lead. Single images, simple Reels, templates. Typical budget: under $500 / mostly internal team time.' },
 ];
 
-export default function ConceptModal({ open, concept, byId, allConcepts = [], placementCount = 0, userMap = {}, requestFlag = null, onClose, onSaved, onDeleted, onDuplicated }) {
+export default function ConceptModal({ open, concept, byId, allConcepts = [], placementCount = 0, userMap = {}, requestFlag = null, onClose, onSaved, onDeleted, onDuplicated, onArchiveToggled }) {
   const isNew = !concept;
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [deployments, setDeployments] = useState([]);
@@ -194,6 +195,17 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
     onDeleted(concept.id);
   }
 
+  async function onToggleArchive() {
+    if (!concept) return;
+    const nextArchived = !concept.is_archived;
+    setSaving(true);
+    setError(null);
+    const { error } = await setConceptArchived(concept.id, nextArchived);
+    setSaving(false);
+    if (error) { setError(error.message); return; }
+    onArchiveToggled?.(concept.id, nextArchived);
+  }
+
   async function onAddDeployment() {
     const { date, channel, notes } = depDraft;
     if (!date || !channel.trim()) { setError('Need at least a date and channel for a deployment.'); return; }
@@ -268,7 +280,15 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
           {isNew ? 'Add to the Boneyard' : (concept.title || '(untitled)')}
         </h2>
         {!isNew && (
-          <EditedBy concept={concept} userMap={userMap} className="mb-8" />
+          <EditedBy concept={concept} userMap={userMap} className="mb-4" />
+        )}
+        {!isNew && concept?.is_archived && (
+          <div
+            className="mb-6 font-mono text-[10px] uppercase tracking-[0.18em] px-3 py-2 border"
+            style={{ background: 'rgba(191,179,165,0.18)', color: 'var(--paw)', borderColor: 'var(--sand)' }}
+          >
+            This concept is archived. It stays hidden from the main grid until you unarchive it.
+          </div>
         )}
         {isNew && <div className="mb-8" />}
 
@@ -467,13 +487,21 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 mt-8 pt-6 border-t border-subtle">
-          <div>
+          <div className="flex flex-wrap gap-2">
             {!isNew && (
               <button
                 onClick={onDelete}
                 disabled={saving}
                 className="text-rust border border-rust text-xs font-medium uppercase tracking-[0.08em] px-5 py-3 hover:bg-rust hover:text-bone transition-colors disabled:opacity-60"
               >Bury Forever</button>
+            )}
+            {!isNew && (
+              <button
+                onClick={onToggleArchive}
+                disabled={saving}
+                title={concept.is_archived ? 'Restore to the active vault' : 'Hide from the main grid; can be restored later'}
+                className="text-bone-dim border border-strong text-xs font-medium uppercase tracking-[0.08em] px-5 py-3 hover:text-bone hover:border-bone transition-colors disabled:opacity-60"
+              >{concept.is_archived ? 'Unarchive' : 'Archive'}</button>
             )}
           </div>
           <div className="flex gap-2">

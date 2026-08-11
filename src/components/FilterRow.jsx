@@ -67,6 +67,17 @@ export default function FilterRow({ filters, setFilters, search, setSearch }) {
           ]}
         />
 
+        <FilterGroup
+          label="Archive"
+          value={filters.archive || 'active'}
+          onChange={v => setFilters(f => ({ ...f, archive: v }))}
+          options={[
+            { value: 'active', label: 'Active' },
+            { value: 'archived', label: 'Archived' },
+            { value: 'all', label: 'All' },
+          ]}
+        />
+
         <div className="relative w-full sm:w-auto sm:ml-auto">
           <span className="absolute left-0 top-1/2 -translate-y-1/2 text-base text-bone-dim">⌕</span>
           <input
