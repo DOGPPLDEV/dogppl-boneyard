@@ -224,7 +224,85 @@ export async function saveConcept(detail, { isNew = false } = {}) {
     updated_by: uid,
   };
   if (isNew && uid) payload.created_by = uid;
-  return await supabase.from('concept_details').upsert(payload);
+  const res = await supabase.from('concept_details').upsert(payload);
+  if (res.error) return res;
+
+  // Auto-place on calendar when a concept is saved as `approved` with a
+  // target_date set and no existing placement. Non-fatal: if this fails,
+  // the concept still saves and the user just doesn't get the calendar
+  // shortcut. The existing sync_concept_is_scheduled trigger will flip
+  // is_scheduled once the placement lands.
+  try {
+    await autoPlaceIfNeeded({
+      conceptId: payload.id,
+      status: payload.status,
+      targetDate: payload.target_date,
+    });
+  } catch (err) {
+    console.warn('[concepts] auto-place skipped:', err?.message || err);
+  }
+
+  return res;
+}
+
+// Convert an ISO date string (YYYY-MM-DD from the HTML date input) into
+// the calendar_state placement key format `day-YYYY-M-D` with the month
+// zero-indexed to match the calendar app's convention. Returns null on
+// bad input.
+export function targetDateToDayKey(dateStr) {
+  if (!dateStr) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  if (Number.isNaN(year) || Number.isNaN(month) || Number.isNaN(day)) return null;
+  return `day-${year}-${month}-${day}`;
+}
+
+function isPlacedAnywhere(placements, conceptId) {
+  if (!placements || typeof placements !== 'object') return false;
+  for (const arr of Object.values(placements)) {
+    if (Array.isArray(arr) && arr.includes(conceptId)) return true;
+  }
+  return false;
+}
+
+// Auto-place rule (spec, 2026-08-10):
+// - Fires when concept status is 'approved' AND target_date is set.
+// - If the concept is already placed anywhere on the calendar, do
+//   nothing (calendar is source of truth once placed; drag-to-move
+//   from there).
+// - Otherwise, append to placements[dayKey] and upsert the single-row
+//   calendar_state.
+async function autoPlaceIfNeeded({ conceptId, status, targetDate }) {
+  if (!supabase || !conceptId) return { skipped: 'no-client' };
+  if (status !== 'approved') return { skipped: 'not-approved' };
+  if (!targetDate) return { skipped: 'no-target-date' };
+
+  const dayKey = targetDateToDayKey(targetDate);
+  if (!dayKey) return { skipped: 'bad-date' };
+
+  const { data: row, error: readErr } = await supabase
+    .from('calendar_state')
+    .select('placements')
+    .eq('id', 1)
+    .maybeSingle();
+  if (readErr) throw readErr;
+
+  const placements = row?.placements || {};
+  if (isPlacedAnywhere(placements, conceptId)) {
+    return { skipped: 'already-placed' };
+  }
+
+  const existing = Array.isArray(placements[dayKey]) ? placements[dayKey] : [];
+  const nextPlacements = { ...placements, [dayKey]: [...existing, conceptId] };
+
+  const { error: upsertErr } = await supabase
+    .from('calendar_state')
+    .upsert({ id: 1, placements: nextPlacements });
+  if (upsertErr) throw upsertErr;
+  return { placed: dayKey };
 }
 
 // Identity used for any per-concept aggregation that should treat a

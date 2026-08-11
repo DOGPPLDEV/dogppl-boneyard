@@ -47,6 +47,7 @@ const EMPTY_DRAFT = {
   source: '',
   asset_links: '',
   series: '',
+  target_date: '',
 };
 
 // Pointing the cross-app links at the calendar. In production both apps
@@ -107,6 +108,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
         source: concept.source || '',
         asset_links: concept.asset_links || '',
         series: concept.series || '',
+        target_date: concept.target_date || '',
       });
       loadDeployments(concept.id).then(setDeployments).catch(() => setDeployments([]));
     } else {
@@ -154,6 +156,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
       source: draft.source.trim() || null,
       asset_links: draft.asset_links.trim() || null,
       series: draft.series.trim() || null,
+      target_date: draft.target_date || null,
     };
     const { error } = await saveConcept(payload, { isNew });
     setSaving(false);
@@ -288,6 +291,13 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
             </Select>
           </Field>
         </div>
+
+        <TargetDateField
+          value={draft.target_date}
+          onChange={v => set('target_date', v)}
+          status={draft.status}
+          isScheduled={Boolean(concept?.is_scheduled)}
+        />
 
         {EPIGRAM_FORMATS.has(draft.preferred_format) && (
           <Field label="Epigram type">
@@ -578,6 +588,33 @@ function Select({ value, onChange, children }) {
     >
       {children}
     </select>
+  );
+}
+
+function TargetDateField({ value, onChange, status, isScheduled }) {
+  const willAutoPlace = status === 'approved' && value && !isScheduled;
+  return (
+    <div className="mb-6">
+      <label className="block font-mono text-[10px] uppercase tracking-[0.18em] text-bone-dim mb-2">
+        Target date <span className="text-mud normal-case tracking-normal">(optional — auto-places on the calendar when approved)</span>
+      </label>
+      <input
+        type="date"
+        value={value || ''}
+        onChange={e => onChange(e.target.value)}
+        className="w-full sm:w-64 bg-paw-deep border border-strong text-bone text-sm px-3.5 py-3 outline-none focus:border-bone transition-colors"
+      />
+      {isScheduled && (
+        <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.12em] text-bone-dim">
+          Already on the calendar. Move it there to change the day.
+        </div>
+      )}
+      {willAutoPlace && (
+        <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.12em] text-grass-bright">
+          Will place on the calendar when you save.
+        </div>
+      )}
+    </div>
   );
 }
 
