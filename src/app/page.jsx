@@ -33,6 +33,7 @@ function Vault() {
   const [priorityIds, setPriorityIds] = useState(new Set());
   const [userMap, setUserMap] = useState({});
   const [currentUserId, setCurrentUserId] = useState(null);
+  const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [filters, setFilters] = useState({ pillar: [], status: 'all', tier: 'all', scheduled: 'all', prioritizing: false, sort: 'newest' });
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -48,6 +49,28 @@ function Vault() {
       setCurrentUserId(data?.user?.id || null);
     });
   }, []);
+
+  // Restore per-user "header collapsed" preference from localStorage once
+  // we know who is signed in.
+  useEffect(() => {
+    if (!currentUserId) return;
+    try {
+      const stored = localStorage.getItem(`boneyard:header-collapsed:${currentUserId}`);
+      if (stored === '1') setHeaderCollapsed(true);
+    } catch { /* localStorage disabled — ignore */ }
+  }, [currentUserId]);
+
+  function toggleHeaderCollapsed() {
+    setHeaderCollapsed(prev => {
+      const next = !prev;
+      if (currentUserId) {
+        try {
+          localStorage.setItem(`boneyard:header-collapsed:${currentUserId}`, next ? '1' : '0');
+        } catch { /* ignore */ }
+      }
+      return next;
+    });
+  }
 
   async function signOut() {
     if (!supabase) return;
@@ -147,6 +170,8 @@ function Vault() {
         onAddConcept={openNew}
         currentUserLabel={displayNameFor(userMap, currentUserId)}
         onSignOut={signOut}
+        collapsed={headerCollapsed}
+        onToggleCollapsed={toggleHeaderCollapsed}
       />
 
       <FilterRow
