@@ -87,7 +87,7 @@ export default function ConceptCard({ concept, byId, deploymentCount = 0, onOpen
           <Tag style={{ background: 'rgba(164,126,92,0.18)', color: 'var(--mud)' }}>Scheduled</Tag>
         )}
         {archived && (
-          <Tag style={{ background: 'rgba(191,179,165,0.25)', color: 'var(--paw)' }}>Archived</Tag>
+          <Tag style={{ background: 'rgba(191,179,165,0.32)', color: 'var(--bone)' }}>Archived</Tag>
         )}
         {deploymentCount > 0 && (
           <Tag>{deploymentCount} deploy{deploymentCount > 1 ? 's' : ''}</Tag>

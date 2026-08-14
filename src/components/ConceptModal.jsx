@@ -285,7 +285,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
         {!isNew && concept?.is_archived && (
           <div
             className="mb-6 font-mono text-[10px] uppercase tracking-[0.18em] px-3 py-2 border"
-            style={{ background: 'rgba(191,179,165,0.18)', color: 'var(--paw)', borderColor: 'var(--sand)' }}
+            style={{ background: 'rgba(191,179,165,0.32)', color: 'var(--bone)', borderColor: 'var(--sand)' }}
           >
             This concept is archived. It stays hidden from the main grid until you unarchive it.
           </div>
