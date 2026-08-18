@@ -48,31 +48,9 @@ const EMPTY_DRAFT = {
   source: '',
   asset_links: '',
   series: '',
-  target_date: '',
+  asset_due_date: '',
+  posting_date: '',
 };
-
-// Pointing the cross-app links at the calendar. In production both apps
-// live at their dogppl.co subdomains; in local development the boneyard
-// runs on next dev and the calendar on Vite (5173 by default), so we
-// resolve to whichever target is reachable. NEXT_PUBLIC_CALENDAR_ORIGIN
-// (if set) wins, then localhost defaults to the Vite port, otherwise we
-// fall back to the production hostname.
-function calendarOrigin() {
-  if (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_CALENDAR_ORIGIN) {
-    return process.env.NEXT_PUBLIC_CALENDAR_ORIGIN;
-  }
-  if (typeof window !== 'undefined' && /^localhost$|^127\.0\.0\.1$/.test(window.location.hostname)) {
-    return 'http://localhost:5173';
-  }
-  return 'https://calendar.dogppl.co';
-}
-
-function buildCalendarUrl(conceptId, { place = false } = {}) {
-  const params = new URLSearchParams();
-  params.set('concept', conceptId);
-  if (place) params.set('place', '1');
-  return `${calendarOrigin()}/?${params.toString()}`;
-}
 
 const TIER_TOOLTIP = [
   { tier: 'T1 (Heavy lift)', body: 'Anchors the brand. Full production, quarterly cadence. Brand films, anniversary pieces, major partnerships. Typical budget: $25k–100k+.' },
@@ -80,7 +58,7 @@ const TIER_TOOLTIP = [
   { tier: 'T3 (Low lift)', body: 'Fast-turn, repeatable. 0–3 day lead. Single images, simple Reels, templates. Typical budget: under $500 / mostly internal team time.' },
 ];
 
-export default function ConceptModal({ open, concept, byId, allConcepts = [], placementCount = 0, userMap = {}, requestFlag = null, onClose, onSaved, onDeleted, onDuplicated, onArchiveToggled }) {
+export default function ConceptModal({ open, concept, byId, allConcepts = [], userMap = {}, requestFlag = null, onClose, onSaved, onDeleted, onDuplicated, onArchiveToggled }) {
   const isNew = !concept;
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [deployments, setDeployments] = useState([]);
@@ -109,7 +87,8 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
         source: concept.source || '',
         asset_links: concept.asset_links || '',
         series: concept.series || '',
-        target_date: concept.target_date || '',
+        asset_due_date: concept.asset_due_date || '',
+        posting_date: concept.posting_date || '',
       });
       loadDeployments(concept.id).then(setDeployments).catch(() => setDeployments([]));
     } else {
@@ -157,17 +136,12 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
       source: draft.source.trim() || null,
       asset_links: draft.asset_links.trim() || null,
       series: draft.series.trim() || null,
-      target_date: draft.target_date || null,
+      asset_due_date: draft.asset_due_date || null,
+      posting_date: draft.posting_date || null,
     };
-    const { error, autoPlace } = await saveConcept(payload, { isNew });
+    const { error } = await saveConcept(payload, { isNew });
     setSaving(false);
     if (error) { setError(error.message); return; }
-    if (autoPlace?.error) {
-      // Save succeeded but the calendar write failed. Warn in-modal but
-      // still hand the saved concept up so the grid refreshes.
-      const msg = autoPlace.error.message || String(autoPlace.error);
-      setError(`Concept saved, but calendar auto-place failed: ${msg}. The concept is still approved — you can drag it onto a day in the calendar manually.`);
-    }
     // For a freshly created concept, hand the parent a flag so it can
     // keep the modal open and transition into edit state in place
     // (exposing the media section, deployment log, etc.) instead of
@@ -318,12 +292,14 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
           </Field>
         </div>
 
-        <TargetDateField
-          value={draft.target_date}
-          onChange={v => set('target_date', v)}
-          status={draft.status}
-          isScheduled={Boolean(concept?.is_scheduled)}
-        />
+        <div className="grid sm:grid-cols-2 gap-4">
+          <Field label="Asset due date">
+            <DateInput value={draft.asset_due_date} onChange={v => set('asset_due_date', v)} />
+          </Field>
+          <Field label="Posting date">
+            <DateInput value={draft.posting_date} onChange={v => set('posting_date', v)} />
+          </Field>
+        </div>
 
         {EPIGRAM_FORMATS.has(draft.preferred_format) && (
           <Field label="Epigram type">
@@ -450,40 +426,6 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], pl
 
         {error && (
           <div className="mt-6 text-rust text-sm border border-rust/30 px-3 py-2">{error}</div>
-        )}
-
-        {!isNew && concept?.id && placementCount > 0 && (
-          <div className="mt-6 pt-5 border-t border-subtle">
-            <a
-              href={buildCalendarUrl(concept.id)}
-              target="_blank"
-              rel="noopener"
-              className="font-mono text-[11px] uppercase tracking-[0.18em] text-mud hover:text-bone transition-colors"
-            >
-              Open in Calendar → {placementCount} placement{placementCount === 1 ? '' : 's'}
-            </a>
-          </div>
-        )}
-
-        {!isNew
-          && concept?.id
-          && draft.status === 'approved'
-          && !concept.is_scheduled
-          && concept.status !== 'deployed'
-          && (
-          <div className="mt-6 pt-5 border-t border-subtle">
-            <a
-              href={buildCalendarUrl(concept.id, { place: true })}
-              target="_blank"
-              rel="noopener"
-              className="inline-flex items-center gap-2 bg-grass hover:bg-grass-bright text-bone font-mono text-[11px] uppercase tracking-[0.12em] px-4 py-3 transition-colors"
-            >
-              Send to Calendar →
-            </a>
-            <div className="font-mono text-[10px] text-bone-dim mt-2 tracking-[0.08em]">
-              Opens the calendar with this concept ready to drop on a day.
-            </div>
-          </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 mt-8 pt-6 border-t border-subtle">
@@ -625,30 +567,14 @@ function Select({ value, onChange, children }) {
   );
 }
 
-function TargetDateField({ value, onChange, status, isScheduled }) {
-  const willAutoPlace = status === 'approved' && value && !isScheduled;
+function DateInput({ value, onChange }) {
   return (
-    <div className="mb-6">
-      <label className="block font-mono text-[10px] uppercase tracking-[0.18em] text-bone-dim mb-2">
-        Target date <span className="text-mud normal-case tracking-normal">(optional — auto-places on the calendar when approved)</span>
-      </label>
-      <input
-        type="date"
-        value={value || ''}
-        onChange={e => onChange(e.target.value)}
-        className="w-full sm:w-64 bg-paw-deep border border-strong text-bone text-sm px-3.5 py-3 outline-none focus:border-bone transition-colors"
-      />
-      {isScheduled && (
-        <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.12em] text-bone-dim">
-          Already on the calendar. Move it there to change the day.
-        </div>
-      )}
-      {willAutoPlace && (
-        <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.12em] text-grass-bright">
-          Will place on the calendar when you save.
-        </div>
-      )}
-    </div>
+    <input
+      type="date"
+      value={value || ''}
+      onChange={e => onChange(e.target.value)}
+      className="w-full bg-paw-deep border border-strong text-bone text-sm px-3.5 py-3 outline-none focus:border-bone transition-colors"
+    />
   );
 }
 

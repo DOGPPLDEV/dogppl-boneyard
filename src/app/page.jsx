@@ -29,7 +29,6 @@ function Vault() {
   const [concepts, setConcepts] = useState([]);
   const [deployCounts, setDeployCounts] = useState({});
   const [allDeployments, setAllDeployments] = useState([]);
-  const [placementCounts, setPlacementCounts] = useState({});
   const [priorityIds, setPriorityIds] = useState(new Set());
   const [userMap, setUserMap] = useState({});
   const [currentUserId, setCurrentUserId] = useState(null);
@@ -89,7 +88,6 @@ function Vault() {
         loadUserDisplayMap(),
       ]);
       setConcepts(data);
-      setPlacementCounts(places.counts);
       setPriorityIds(places.priorityIds);
       setAllDeployments(deps);
       setUserMap(users);
@@ -240,7 +238,6 @@ function Vault() {
         concept={editingConcept}
         byId={editingByNumber}
         allConcepts={concepts}
-        placementCount={editingConcept ? (placementCounts[editingConcept.id] || 0) : 0}
         userMap={userMap}
         requestFlag={requestFlag}
         onClose={closeModal}
