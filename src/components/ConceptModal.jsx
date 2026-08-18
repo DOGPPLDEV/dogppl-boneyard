@@ -11,9 +11,6 @@ import {
   saveConcept,
   deleteConcept,
   duplicateConcept,
-  loadDeployments,
-  addDeployment,
-  removeDeployment,
   genConceptId,
   setConceptArchived,
 } from '@/lib/concepts';
@@ -61,8 +58,6 @@ const TIER_TOOLTIP = [
 export default function ConceptModal({ open, concept, byId, allConcepts = [], userMap = {}, requestFlag = null, onClose, onSaved, onDeleted, onDuplicated, onArchiveToggled }) {
   const isNew = !concept;
   const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const [deployments, setDeployments] = useState([]);
-  const [depDraft, setDepDraft] = useState({ date: '', channel: '', notes: '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -90,12 +85,9 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
         asset_due_date: concept.asset_due_date || '',
         posting_date: concept.posting_date || '',
       });
-      loadDeployments(concept.id).then(setDeployments).catch(() => setDeployments([]));
     } else {
       setDraft({ ...EMPTY_DRAFT, id: genConceptId() });
-      setDeployments([]);
     }
-    setDepDraft({ date: '', channel: '', notes: '' });
     setError(null);
   }, [open, concept]);
 
@@ -144,8 +136,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
     if (error) { setError(error.message); return; }
     // For a freshly created concept, hand the parent a flag so it can
     // keep the modal open and transition into edit state in place
-    // (exposing the media section, deployment log, etc.) instead of
-    // closing the modal. Existing concepts close as before.
+    // (exposing the Media section) instead of closing outright.
     onSaved(payload, { wasNew: isNew });
   }
 
@@ -178,27 +169,6 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
     setSaving(false);
     if (error) { setError(error.message); return; }
     onArchiveToggled?.(concept.id, nextArchived);
-  }
-
-  async function onAddDeployment() {
-    const { date, channel, notes } = depDraft;
-    if (!date || !channel.trim()) { setError('Need at least a date and channel for a deployment.'); return; }
-    const { error } = await addDeployment({
-      conceptId: draft.id,
-      deployedAt: date,
-      channel: channel.trim(),
-      notes: notes.trim() || null,
-    });
-    if (error) { setError(error.message); return; }
-    const fresh = await loadDeployments(draft.id);
-    setDeployments(fresh);
-    setDepDraft({ date: '', channel: '', notes: '' });
-  }
-
-  async function onRemoveDeployment(id) {
-    const { error } = await removeDeployment(id);
-    if (error) { setError(error.message); return; }
-    setDeployments(deps => deps.filter(d => d.id !== id));
   }
 
   // Include the loaded format in the dropdown even if it's outside the
@@ -364,64 +334,6 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
             userMap={userMap}
             highlightOpen={requestFlag === 'open'}
           />
-        )}
-
-        {!isNew && (
-          <div className="mt-6 pt-5 border-t border-subtle">
-            <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-bone-dim mb-3">
-              Deployment History
-            </h3>
-            {deployments.length === 0 ? (
-              <div className="font-display italic text-bone-dim text-[13px] py-2">No deployments logged yet.</div>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {deployments.map(d => (
-                  <div key={d.id} className="bg-paw-deep border border-subtle px-3.5 py-2.5 flex items-center justify-between gap-3">
-                    <div className="text-[13px] text-bone">
-                      <strong className="font-semibold">{d.channel}</strong>
-                      {d.notes ? <span className="text-bone-dim"> — {d.notes}</span> : null}
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-[11px] text-bone-dim">
-                        {formatDate(d.deployed_at)}
-                      </span>
-                      <button
-                        onClick={() => onRemoveDeployment(d.id)}
-                        aria-label="Remove deployment"
-                        className="text-bone-dim hover:text-rust text-base px-1"
-                      >×</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="grid grid-cols-[130px_1fr_1fr_auto] gap-2 mt-2 max-sm:grid-cols-2">
-              <input
-                type="date"
-                value={depDraft.date}
-                onChange={e => setDepDraft(d => ({ ...d, date: e.target.value }))}
-                className="bg-paw-deep border border-strong text-bone text-xs px-2.5 py-2 outline-none focus:border-bone"
-              />
-              <input
-                type="text"
-                value={depDraft.channel}
-                onChange={e => setDepDraft(d => ({ ...d, channel: e.target.value }))}
-                placeholder="Channel (IG, email, retail…)"
-                className="bg-paw-deep border border-strong text-bone text-xs px-2.5 py-2 outline-none focus:border-bone"
-              />
-              <input
-                type="text"
-                value={depDraft.notes}
-                onChange={e => setDepDraft(d => ({ ...d, notes: e.target.value }))}
-                placeholder="Notes (optional)"
-                className="bg-paw-deep border border-strong text-bone text-xs px-2.5 py-2 outline-none focus:border-bone"
-              />
-              <button
-                onClick={onAddDeployment}
-                className="bg-grass hover:bg-grass-bright text-bone font-mono text-[11px] uppercase tracking-[0.1em] px-4"
-              >Log</button>
-            </div>
-          </div>
         )}
 
         {error && (

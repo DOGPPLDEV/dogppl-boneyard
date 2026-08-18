@@ -8,7 +8,7 @@ import FilterRow from '@/components/FilterRow';
 import ConceptCard from '@/components/ConceptCard';
 import ConceptModal from '@/components/ConceptModal';
 import FooterUtility from '@/components/FooterUtility';
-import { loadConcepts, loadPlacementData, loadAllDeployments, filterAndSearch, byNumber, compareForGrid, getComparator, setConceptArchived } from '@/lib/concepts';
+import { loadConcepts, loadPlacementData, filterAndSearch, byNumber, compareForGrid, getComparator, setConceptArchived } from '@/lib/concepts';
 import { loadUserDisplayMap, displayNameFor } from '@/lib/users';
 import { supabase } from '@/lib/supabase';
 
@@ -27,8 +27,6 @@ function Vault() {
   const requestFlag = params.get('request');
 
   const [concepts, setConcepts] = useState([]);
-  const [deployCounts, setDeployCounts] = useState({});
-  const [allDeployments, setAllDeployments] = useState([]);
   const [priorityIds, setPriorityIds] = useState(new Set());
   const [userMap, setUserMap] = useState({});
   const [currentUserId, setCurrentUserId] = useState(null);
@@ -81,32 +79,19 @@ function Vault() {
   async function refresh() {
     setLoading(true);
     try {
-      const [data, places, deps, users] = await Promise.all([
+      const [data, places, users] = await Promise.all([
         loadConcepts(),
         loadPlacementData(),
-        loadAllDeployments(),
         loadUserDisplayMap(),
       ]);
       setConcepts(data);
       setPriorityIds(places.priorityIds);
-      setAllDeployments(deps);
       setUserMap(users);
-      const counts = {};
-      for (const row of deps || []) counts[row.concept_id] = (counts[row.concept_id] || 0) + 1;
-      setDeployCounts(counts);
     } catch (e) {
       setError(e.message || String(e));
     } finally {
       setLoading(false);
     }
-  }
-
-  async function refreshDeployCounts() {
-    const deps = await loadAllDeployments();
-    setAllDeployments(deps);
-    const counts = {};
-    for (const row of deps || []) counts[row.concept_id] = (counts[row.concept_id] || 0) + 1;
-    setDeployCounts(counts);
   }
 
   // /c/[id] redirects here with ?concept=<id> — open the modal once concepts load.
@@ -132,7 +117,6 @@ function Vault() {
         : [{ ...saved, updated_at: new Date().toISOString() }, ...prev];
       return merged.sort(compareForGrid);
     });
-    refreshDeployCounts();
     if (wasNew) {
       // Keep modal open, transition to edit state so the Media section
       // (gated to saved concepts) becomes usable without a close/reopen.
@@ -149,7 +133,6 @@ function Vault() {
 
   function onDeleted(id) {
     setConcepts(prev => prev.filter(c => c.id !== id));
-    setDeployCounts(prev => { const next = { ...prev }; delete next[id]; return next; });
     closeModal();
   }
 
@@ -182,7 +165,6 @@ function Vault() {
     <>
       <HeaderSection
         concepts={concepts}
-        deployments={allDeployments}
         onAddConcept={openNew}
         currentUserLabel={displayNameFor(userMap, currentUserId)}
         onSignOut={signOut}
@@ -221,7 +203,6 @@ function Vault() {
                 key={c.id}
                 concept={c}
                 byId={byNumber(concepts, c.id)}
-                deploymentCount={deployCounts[c.id] || 0}
                 onOpen={openExisting}
                 onToggleArchive={onToggleArchive}
                 archiveBusy={archiveBusyId === c.id}

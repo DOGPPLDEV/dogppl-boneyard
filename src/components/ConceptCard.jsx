@@ -3,7 +3,7 @@
 import { STATUS_ACCENT, STATUS_LABELS } from '@/lib/concepts';
 import { pillarLabel, pillarTagStyle } from '@/lib/pillars';
 
-export default function ConceptCard({ concept, byId, deploymentCount = 0, onOpen, onToggleArchive, archiveBusy = false }) {
+export default function ConceptCard({ concept, byId, onOpen, onToggleArchive, archiveBusy = false }) {
   const status = concept.status || 'approved';
   const accent = STATUS_ACCENT[status] || 'var(--grass)';
   const buried = status === 'buried';
@@ -88,9 +88,6 @@ export default function ConceptCard({ concept, byId, deploymentCount = 0, onOpen
         )}
         {archived && (
           <Tag style={{ background: 'rgba(191,179,165,0.32)', color: 'var(--bone)' }}>Archived</Tag>
-        )}
-        {deploymentCount > 0 && (
-          <Tag>{deploymentCount} deploy{deploymentCount > 1 ? 's' : ''}</Tag>
         )}
       </div>
     </div>

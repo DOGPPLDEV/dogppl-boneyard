@@ -235,49 +235,6 @@ export async function saveConcept(detail, { isNew = false } = {}) {
   return await supabase.from('concept_details').upsert(payload);
 }
 
-// Identity used for any per-concept aggregation that should treat a
-// recurring format as a single entity. "Meet Josie", "Meet Bowie", "Meet
-// Rocco" are each their own concept_details row but share a series
-// ("Meet the Dog"), so audits roll up to the format instead of dispersing
-// across the duplicates.
-export function seriesKey(concept) {
-  return (concept?.series && concept.series.trim()) || concept?.id || '';
-}
-
-// Roll up concepts + deployments by series, falling back to concept_id
-// for unsegmented concepts. Returns a sorted list of groups suitable
-// for "workhorse format" callouts: each entry has the label, member
-// concept ids, and total deployment count across the group. The format
-// mix audit in AUDIT.md should pull from this so duplicated instances
-// of a recurring format aggregate into the parent identity instead of
-// spreading thin across the duplicates.
-export function aggregateBySeries(concepts, deployments) {
-  const groups = new Map();
-  for (const c of concepts || []) {
-    const key = seriesKey(c);
-    if (!groups.has(key)) {
-      groups.set(key, {
-        key,
-        label: c.series || c.title || c.id,
-        isSeries: Boolean(c.series),
-        conceptIds: [],
-        deploymentCount: 0,
-      });
-    }
-    groups.get(key).conceptIds.push(c.id);
-  }
-  const idToKey = new Map();
-  for (const g of groups.values()) {
-    for (const id of g.conceptIds) idToKey.set(id, g.key);
-  }
-  for (const d of deployments || []) {
-    const k = idToKey.get(d.concept_id);
-    if (!k) continue;
-    groups.get(k).deploymentCount += 1;
-  }
-  return [...groups.values()].sort((a, b) => b.deploymentCount - a.deploymentCount);
-}
-
 // Pick the next title when duplicating. Strips a trailing integer if
 // present and increments; otherwise appends " 2". Then bumps past any
 // titles that already exist (case-insensitive) so we never silently
@@ -345,122 +302,34 @@ export async function setConceptArchived(id, isArchived) {
     .eq('id', id);
 }
 
-export async function loadDeployments(conceptId) {
-  if (!supabase) return [];
-  const { data, error } = await supabase
-    .from('concept_deployments')
-    .select('*')
-    .eq('concept_id', conceptId)
-    .order('deployed_at', { ascending: false });
-  if (error) throw error;
-  return data || [];
-}
-
-export async function loadAllDeployments() {
-  if (!supabase) return [];
-  const { data, error } = await supabase
-    .from('concept_deployments')
-    .select('concept_id,deployed_at');
-  if (error) throw error;
-  return data || [];
-}
-
-// Budget summary used by the stats bar:
-//   ytd:                 sum of budget on Published concepts deployed this year
-//                        (each concept counted once)
-//   quarters:            [Q1, Q2, Q3, Q4] sum of budget on concepts deployed in
-//                        that quarter this year (a concept deployed in two
-//                        quarters contributes its budget to both)
-//   currentQuarterIdx:   0..3 index into quarters for the current quarter
-//   currentQuarterSpend: convenience accessor for quarters[currentQuarterIdx]
-//   allocated:           sum of budget on Approved/In-Production concepts
-//                        (not yet "Published") — the upcoming spend
-//   coverage:            { published, budgetedPublished } so we can show
-//                        "x of y published concepts have a budget" if needed
-export function computeBudgetSummary(concepts, deployments, now = new Date()) {
-  const year = now.getFullYear();
-  const currentQuarterIdx = Math.floor(now.getMonth() / 3);
-
-  const budgetById = {};
-  let published = 0;
-  let budgetedPublished = 0;
+// Budget signal for the stats bar. Historical YTD / quarterly breakdown
+// was derived from the concept_deployments table, which is no longer
+// read. All that remains is:
+//   allocated: sum of budget on Approved / In-Production concepts —
+//              the money we've committed to but not yet spent.
+export function computeBudgetSummary(concepts) {
   let allocated = 0;
   for (const c of concepts) {
-    // Archived concepts are shelved and shouldn't influence YTD or
-    // upcoming budget totals.
     if (c.is_archived) continue;
-    if (c.status === 'deployed') {
-      published++;
-      if (c.budget != null) {
-        budgetedPublished++;
-        budgetById[c.id] = Number(c.budget) || 0;
-      }
-    } else if ((c.status === 'approved' || c.status === 'production') && c.budget != null) {
+    if ((c.status === 'approved' || c.status === 'production') && c.budget != null) {
       allocated += Number(c.budget) || 0;
     }
   }
-
-  // For each concept that has both budget and a Published status, find the
-  // set of quarters (current year) it was deployed in.
-  const conceptQuarters = new Map(); // conceptId -> Set<0..3>
-  for (const d of deployments || []) {
-    if (!d.deployed_at || !(d.concept_id in budgetById)) continue;
-    const dt = new Date(d.deployed_at);
-    if (Number.isNaN(dt.getTime()) || dt.getFullYear() !== year) continue;
-    const q = Math.floor(dt.getMonth() / 3);
-    if (!conceptQuarters.has(d.concept_id)) conceptQuarters.set(d.concept_id, new Set());
-    conceptQuarters.get(d.concept_id).add(q);
-  }
-
-  const quarters = [0, 0, 0, 0];
-  let ytd = 0;
-  for (const [cid, qs] of conceptQuarters) {
-    const b = budgetById[cid];
-    if (!b) continue;
-    if (qs.size > 0) ytd += b;
-    for (const q of qs) quarters[q] += b;
-  }
-
-  return {
-    ytd,
-    quarters,
-    currentQuarterIdx,
-    currentQuarterSpend: quarters[currentQuarterIdx],
-    allocated,
-    coverage: { published, budgetedPublished },
-  };
-}
-
-export async function addDeployment({ conceptId, deployedAt, channel, notes }) {
-  if (!supabase) return { error: null };
-  return await supabase.from('concept_deployments').insert({
-    concept_id: conceptId,
-    deployed_at: deployedAt,
-    channel,
-    notes: notes || null,
-  });
-}
-
-export async function removeDeployment(id) {
-  if (!supabase) return { error: null };
-  return await supabase.from('concept_deployments').delete().eq('id', id);
+  return { allocated };
 }
 
 // ─── JSON Export / Import ───────────────────────────────────────────────
-// Export pulls concepts + deployments into a single JSON document.
-// Import replaces the entire vault (with strong confirmation upstream).
+// Export/import operate on concepts only. Legacy payloads may still carry
+// a `deployments` array; it is ignored on import to keep the round-trip
+// safe as older backups roll off.
 
 export async function exportVault() {
   if (!supabase) return null;
-  const [{ data: concepts }, { data: deployments }] = await Promise.all([
-    supabase.from('concept_details').select('*'),
-    supabase.from('concept_deployments').select('*'),
-  ]);
+  const { data: concepts } = await supabase.from('concept_details').select('*');
   return {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     concepts: concepts || [],
-    deployments: deployments || [],
   };
 }
 
@@ -469,8 +338,6 @@ export async function importVault(payload) {
   if (!payload || !Array.isArray(payload.concepts)) {
     throw new Error('Invalid payload — expected { concepts: [...] }');
   }
-  // Wipe and replace. The FK cascade on concept_deployments handles the
-  // dependent rows when concept_details rows are deleted.
   const { error: delErr } = await supabase.from('concept_details').delete().neq('id', '');
   if (delErr) throw delErr;
   const conceptsToInsert = payload.concepts.map(c => ({
@@ -479,8 +346,4 @@ export async function importVault(payload) {
   }));
   const { error: insErr } = await supabase.from('concept_details').insert(conceptsToInsert);
   if (insErr) throw insErr;
-  if (Array.isArray(payload.deployments) && payload.deployments.length > 0) {
-    const { error: depErr } = await supabase.from('concept_deployments').insert(payload.deployments);
-    if (depErr) throw depErr;
-  }
 }
