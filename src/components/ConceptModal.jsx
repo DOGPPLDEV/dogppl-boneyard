@@ -13,6 +13,7 @@ import {
   duplicateConcept,
   genConceptId,
   setConceptArchived,
+  statusAutoArchives,
 } from '@/lib/concepts';
 import { CORE_PILLARS, pillarLabel } from '@/lib/pillars';
 import {
@@ -35,7 +36,7 @@ const EMPTY_DRAFT = {
   pillar: 'DOG',
   preferred_format: 'IG Single Image',
   epigram_type: '',
-  status: 'sketch',
+  status: 'idea',
   tier: 'T2',
   budget: '',
   brief: '',
@@ -111,6 +112,13 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
     const budgetRaw = String(draft.budget || '').replace(/[^\d]/g, '');
     const budgetVal = budgetApplies && budgetRaw ? parseInt(budgetRaw, 10) : null;
     const epigramApplies = EPIGRAM_FORMATS.has(draft.preferred_format);
+    // Scheduled is a terminal state: flipping to it auto-archives so the
+    // concept drops out of the active grid. The reverse (moving away from
+    // scheduled) is deliberately NOT auto-unarchived — user unarchives
+    // manually from the Archive chip if they want to roll it back.
+    const shouldArchive = statusAutoArchives(draft.status)
+      ? true
+      : (concept?.is_archived ?? false);
     const payload = {
       id: draft.id,
       title: draft.title.trim(),
@@ -121,6 +129,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
       tier: draft.tier || null,
       budget: budgetVal,
       status: draft.status,
+      is_archived: shouldArchive,
       brief: draft.brief.trim() || null,
       notes: draft.notes.trim() || null,
       caption: draft.caption.trim() || null,
@@ -152,7 +161,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
 
   async function onDelete() {
     if (!concept) return;
-    if (!confirm(`Permanently remove "${concept.title}" from the boneyard? This cannot be undone. (Use the Buried status if you just want to retire it.)`)) return;
+    if (!confirm(`Permanently remove "${concept.title}" from the boneyard? This cannot be undone. (Use Archive if you just want to shelve it.)`)) return;
     setSaving(true);
     const { error } = await deleteConcept(concept.id);
     setSaving(false);
@@ -200,20 +209,12 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
         <div className="flex items-start justify-between gap-4 mb-1 pr-8">
           <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-mud flex items-center gap-2 flex-wrap">
             <span>{isNew ? 'New Concept' : `${byId || draft.id} · ${STATUS_LABELS[draft.status] || draft.status}`}</span>
-            {!isNew && concept?.is_scheduled && draft.status !== 'deployed' && draft.status !== 'buried' && (
-              <span
-                className="font-mono text-[10px] uppercase tracking-[0.18em] px-1.5 py-0.5"
-                style={{ background: 'rgba(164,126,92,0.18)', color: 'var(--mud)' }}
-              >
-                Scheduled
-              </span>
-            )}
           </div>
           {!isNew && (
             <button
               onClick={onDuplicate}
               disabled={saving}
-              title="Create a copy of this concept as a new Sketch"
+              title="Create a copy of this concept as a new Idea Proposed"
               className="font-mono text-[10px] uppercase tracking-[0.18em] text-mud border border-mud px-3 py-1.5 hover:text-bone hover:border-bone transition-colors disabled:opacity-60 whitespace-nowrap"
             >
               + Duplicate

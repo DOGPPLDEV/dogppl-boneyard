@@ -72,6 +72,7 @@ export async function notifySlack({ request, concept, byId, requesterLabel, appO
     requestType: request.type,
     conceptId: concept.id,
     conceptTitle: concept.title || '(untitled)',
+    assetDueDate: concept.asset_due_date || null,
     byId,
     requesterLabel: requesterLabel || 'someone',
     appOrigin: appOrigin || window.location.origin,

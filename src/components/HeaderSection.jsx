@@ -65,7 +65,7 @@ export default function HeaderSection({
           </h1>
         </div>
         <p className="font-display italic font-light text-bone-dim text-base max-w-[320px] text-left md:text-right leading-snug">
-          A working archive of every idea worth keeping. Sketch it, approve it, ship it, bury it.
+          A working archive of every idea worth keeping. Propose it, produce it, approve it, ship it.
         </p>
       </div>
 

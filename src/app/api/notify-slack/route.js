@@ -29,6 +29,7 @@ export async function POST(request) {
     requestType,
     conceptId,
     conceptTitle,
+    assetDueDate,
     byId,
     requesterLabel,
     appOrigin,
@@ -41,6 +42,14 @@ export async function POST(request) {
   const typeLabel = TYPE_LABELS[requestType] || requestType;
   const displayId = byId || conceptId;
   const deepLink = `${appOrigin.replace(/\/$/, '')}/?concept=${encodeURIComponent(conceptId)}&request=open`;
+  const dueLine = formatAssetDue(assetDueDate);
+
+  const sectionLines = [
+    `*${conceptTitle}* · \`${displayId}\``,
+    `*Type:* ${typeLabel}`,
+    `*Requested by:* ${requesterLabel}`,
+  ];
+  if (dueLine) sectionLines.push(`*Asset due:* ${dueLine}`);
 
   const slackBody = {
     text: `New request from ${requesterLabel}: ${typeLabel} for "${conceptTitle}" (${displayId})`,
@@ -51,10 +60,7 @@ export async function POST(request) {
       },
       {
         type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: `*${conceptTitle}* · \`${displayId}\`\n*Type:* ${typeLabel}`,
-        },
+        text: { type: 'mrkdwn', text: sectionLines.join('\n') },
       },
       {
         type: 'actions',
@@ -93,4 +99,22 @@ export async function POST(request) {
   }
 
   return NextResponse.json({ ok: true });
+}
+
+// Render a YYYY-MM-DD date (as stored on concept_details.asset_due_date)
+// into "Mon, Aug 25" so Slack readers can scan urgency at a glance.
+// Any parse failure returns null so the field is quietly omitted rather
+// than shipping a broken date string to Slack.
+function formatAssetDue(iso) {
+  if (!iso) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso));
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }

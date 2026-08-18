@@ -1,12 +1,14 @@
 'use client';
 
-import { STATUS_ACCENT, STATUS_LABELS } from '@/lib/concepts';
+import { STATUS_ACCENT, STATUS_LABELS, STATUS_PILL } from '@/lib/concepts';
 import { pillarLabel, pillarTagStyle } from '@/lib/pillars';
 
+const FALLBACK_PILL = { bg: 'var(--sand)', fg: 'var(--paw)' };
+
 export default function ConceptCard({ concept, byId, onOpen, onToggleArchive, archiveBusy = false }) {
-  const status = concept.status || 'approved';
+  const status = concept.status || 'idea';
   const accent = STATUS_ACCENT[status] || 'var(--grass)';
-  const buried = status === 'buried';
+  const pill = STATUS_PILL[status] || FALLBACK_PILL;
   const archived = Boolean(concept.is_archived);
 
   function open() { onOpen(concept.id); }
@@ -34,20 +36,20 @@ export default function ConceptCard({ concept, byId, onOpen, onToggleArchive, ar
       data-status={status}
       data-archived={archived}
       className="group relative text-left bg-paw-card border border-subtle pl-7 pr-6 py-6 cursor-pointer flex flex-col min-h-[220px] hover:bg-paw-elev hover:border-strong hover:-translate-y-0.5 transition-all duration-200 focus:outline-none focus:border-bone"
-      style={{ opacity: buried || archived ? 0.55 : 1, animation: 'fadeUp 0.4s ease backwards' }}
+      style={{ opacity: archived ? 0.55 : 1, animation: 'fadeUp 0.4s ease backwards' }}
     >
       <span
         aria-hidden
         className="absolute left-0 top-0 bottom-0 w-[3px] group-hover:w-[5px] transition-[width]"
-        style={{ background: accent, opacity: buried || archived ? 0.4 : 1 }}
+        style={{ background: accent, opacity: archived ? 0.4 : 1 }}
       />
 
       <div className="flex items-start justify-between gap-3 mb-3">
         <span className="font-mono text-[10px] tracking-[0.1em] text-bone-dim">{byId}</span>
         <div className="flex items-center gap-2">
           <span
-            className="font-mono text-[9px] uppercase tracking-[0.18em] px-2 py-[3px] border whitespace-nowrap"
-            style={{ color: accent, borderColor: accent }}
+            className="font-mono text-[11px] uppercase tracking-[0.12em] font-semibold px-2.5 py-1 whitespace-nowrap"
+            style={{ background: pill.bg, color: pill.fg }}
           >
             {STATUS_LABELS[status] || status}
           </span>
@@ -82,9 +84,6 @@ export default function ConceptCard({ concept, byId, onOpen, onToggleArchive, ar
           <Tag style={{ background: 'rgba(164,126,92,0.18)', color: 'var(--mud)' }}>
             {concept.series}
           </Tag>
-        )}
-        {concept.is_scheduled && status !== 'deployed' && status !== 'buried' && (
-          <Tag style={{ background: 'rgba(164,126,92,0.18)', color: 'var(--mud)' }}>Scheduled</Tag>
         )}
         {archived && (
           <Tag style={{ background: 'rgba(191,179,165,0.32)', color: 'var(--bone)' }}>Archived</Tag>

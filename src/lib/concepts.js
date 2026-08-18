@@ -2,27 +2,46 @@ import { supabase } from './supabase';
 import { isCorePillar, PILLAR_TARGETS, CORE_PILLARS, matchesPillarFilters } from './pillars';
 
 // Spec sort: status priority, then updatedAt desc.
-const STATUS_RANK = { approved: 0, production: 1, sketch: 2, deployed: 3, buried: 4 };
+const STATUS_RANK = { approved: 0, production: 1, idea: 2, scheduled: 3 };
 
-export const STATUSES = ['sketch', 'approved', 'production', 'deployed', 'buried'];
+// Order matters — this is the order shown in the modal's status dropdown.
+export const STATUSES = ['idea', 'production', 'approved', 'scheduled'];
 
 export const STATUS_LABELS = {
-  sketch:     'Sketch',
+  idea:       'Idea Proposed',
+  production: 'In-Production',
   approved:   'Approved',
-  production: 'In Production',
-  deployed:   'Published',
-  buried:     'Buried',
+  scheduled:  'Scheduled',
 };
 
+// Accent bar color on the left edge of a concept card.
 export const STATUS_ACCENT = {
-  sketch:     'var(--sand)',
-  approved:   'var(--grass-bright)',
+  idea:       'var(--sand)',
   production: 'var(--mud)',
-  deployed:   'var(--rust)',
-  buried:     'var(--bone-dim)',
+  approved:   'var(--grass-bright)',
+  scheduled:  'var(--rust)',
 };
 
-export const ACTIVE_STATUSES = new Set(['approved', 'production', 'deployed']);
+// Filled pill on the card. Solid background + contrasting foreground so
+// the status reads at a glance instead of blending into the card.
+export const STATUS_PILL = {
+  idea:       { bg: 'var(--sand)',         fg: 'var(--paw)'  },
+  production: { bg: 'var(--mud)',          fg: 'var(--bone)' },
+  approved:   { bg: 'var(--grass-bright)', fg: 'var(--paw)'  },
+  scheduled:  { bg: 'var(--rust)',         fg: 'var(--bone)' },
+};
+
+// Statuses that count as "in flight" — i.e. contribute to pillar balance
+// and allocated-budget totals. Scheduled is terminal (auto-archived), so
+// it is intentionally excluded even though `is_archived` already filters
+// it out for the same reason.
+export const ACTIVE_STATUSES = new Set(['idea', 'production', 'approved']);
+
+// True when the given status should auto-archive on save. Currently just
+// scheduled (terminal state, user can unarchive manually to roll back).
+export function statusAutoArchives(status) {
+  return status === 'scheduled';
+}
 
 export const TIERS = ['T1', 'T2', 'T3'];
 
@@ -188,10 +207,10 @@ export function filterAndSearch(concepts, { pillar = [], status = 'all', tier = 
     if (status !== 'all' && c.status !== status) return false;
     if (tier !== 'all' && c.tier !== tier) return false;
     if (scheduled === 'scheduled') {
-      if (!c.is_scheduled) return false;
+      if (c.status !== 'scheduled' && !c.is_scheduled) return false;
     } else if (scheduled === 'unscheduled') {
+      if (c.status === 'scheduled') return false;
       if (c.is_scheduled) return false;
-      if (c.status === 'published' || c.status === 'deployed') return false;
     }
     if (prioritizing) {
       const inProduction = c.status === 'production';
@@ -252,7 +271,7 @@ export function nextDuplicateTitle(sourceTitle, existingTitles) {
 
 // Create a new concept by copying a source. Inherits the series tag so
 // the duplicate aggregates with its parent in audits. Resets status to
-// sketch and clears is_scheduled — placements and media are intentionally
+// idea and clears is_scheduled; placements and media are intentionally
 // not carried over.
 export async function duplicateConcept(source, allConcepts) {
   const newId = genConceptId();
@@ -273,7 +292,7 @@ export async function duplicateConcept(source, allConcepts) {
     source: source.source ?? null,
     asset_links: source.asset_links ?? null,
     series: source.series ?? null,
-    status: 'sketch',
+    status: 'idea',
     is_scheduled: false,
   };
   const { error } = await saveConcept(payload, { isNew: true });
