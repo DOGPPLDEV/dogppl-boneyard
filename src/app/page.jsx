@@ -109,7 +109,7 @@ function Vault() {
     if (wantedConceptId) router.replace('/', { scroll: false });
   }
 
-  function onSaved(saved, { wasNew = false } = {}) {
+  function onSaved(saved) {
     setConcepts(prev => {
       const idx = prev.findIndex(c => c.id === saved.id);
       const merged = idx >= 0
@@ -117,13 +117,7 @@ function Vault() {
         : [{ ...saved, updated_at: new Date().toISOString() }, ...prev];
       return merged.sort(compareForGrid);
     });
-    if (wasNew) {
-      // Keep modal open, transition to edit state so the Media section
-      // (gated to saved concepts) becomes usable without a close/reopen.
-      setModalConceptId(saved.id);
-    } else {
-      closeModal();
-    }
+    closeModal();
   }
 
   function onDuplicated(dup) {

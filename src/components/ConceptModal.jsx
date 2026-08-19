@@ -61,6 +61,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [showBudget, setShowBudget] = useState(false);
 
   // Reset draft when the modal opens with a different concept.
   useEffect(() => {
@@ -86,8 +87,12 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
         asset_due_date: concept.asset_due_date || '',
         posting_date: concept.posting_date || '',
       });
+      // Reveal budget by default when a concept already has one so Alex
+      // isn't surprised by a hidden value; otherwise start collapsed.
+      setShowBudget(concept.budget != null && Number(concept.budget) > 0);
     } else {
       setDraft({ ...EMPTY_DRAFT, id: genConceptId() });
+      setShowBudget(false);
     }
     setError(null);
   }, [open, concept]);
@@ -143,10 +148,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
     const { error } = await saveConcept(payload, { isNew });
     setSaving(false);
     if (error) { setError(error.message); return; }
-    // For a freshly created concept, hand the parent a flag so it can
-    // keep the modal open and transition into edit state in place
-    // (exposing the Media section) instead of closing outright.
-    onSaved(payload, { wasNew: isNew });
+    onSaved(payload);
   }
 
   async function onDuplicate() {
@@ -295,9 +297,21 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
             </Select>
           </div>
           {(draft.tier === 'T1' || draft.tier === 'T2') && (
-            <Field label="Budget (USD)">
-              <CurrencyInput value={draft.budget} onChange={v => set('budget', v)} />
-            </Field>
+            showBudget ? (
+              <Field label="Budget (USD)">
+                <CurrencyInput value={draft.budget} onChange={v => set('budget', v)} />
+              </Field>
+            ) : (
+              <div className="mb-6 flex items-end">
+                <button
+                  type="button"
+                  onClick={() => setShowBudget(true)}
+                  className="font-mono text-[10px] uppercase tracking-[0.18em] text-mud hover:text-bone border border-strong hover:border-bone px-3 py-2.5 transition-colors"
+                >
+                  Show budget
+                </button>
+              </div>
+            )
           )}
         </div>
 
@@ -314,7 +328,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
             <Input value={draft.mentions} onChange={v => set('mentions', v)} placeholder="@dogppl, @collaborator…" />
           </Field>
           <Field label="Source">
-            <Input value={draft.source} onChange={v => set('source', v)} placeholder="Who or where this came from." />
+            <SourceInput value={draft.source} onChange={v => set('source', v)} placeholder="Who or where this came from." />
           </Field>
         </div>
 
@@ -433,6 +447,47 @@ function CurrencyInput({ value, onChange }) {
       />
     </div>
   );
+}
+
+function SourceInput({ value, onChange, placeholder }) {
+  const trimmed = (value || '').trim();
+  const href = toOpenableHref(trimmed);
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full bg-paw-deep border border-strong text-bone text-sm pl-3.5 pr-10 py-3 outline-none focus:border-bone transition-colors"
+      />
+      {href && (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open source in a new tab"
+          aria-label="Open source in a new tab"
+          className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-mud hover:text-bone text-base"
+        >
+          ↗
+        </a>
+      )}
+    </div>
+  );
+}
+
+// Best-effort URL detection so the link icon only appears when the
+// source is actually openable. Accepts explicit http/https, bare
+// www.foo.com, and simple domain.tld/... patterns; anything else (an
+// @-handle, a proper-noun person, freeform text) returns null so the
+// icon stays hidden.
+function toOpenableHref(value) {
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (/^www\./i.test(value)) return 'https://' + value;
+  if (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:[/?#]|$)/i.test(value)) return 'https://' + value;
+  return null;
 }
 
 function TierInfo() {

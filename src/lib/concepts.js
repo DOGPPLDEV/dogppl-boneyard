@@ -134,11 +134,13 @@ export function compareForGrid(a, b) {
 // they haven't been edited recently. `modified` uses updated_at for the
 // "recently touched" view.
 export const SORT_OPTIONS = [
-  { value: 'newest',   label: 'Newest first' },
-  { value: 'oldest',   label: 'Oldest first' },
-  { value: 'az',       label: 'A to Z' },
-  { value: 'za',       label: 'Z to A' },
-  { value: 'modified', label: 'Recently modified' },
+  { value: 'newest',      label: 'Newest first' },
+  { value: 'oldest',      label: 'Oldest first' },
+  { value: 'az',          label: 'A to Z' },
+  { value: 'za',          label: 'Z to A' },
+  { value: 'modified',    label: 'Recently modified' },
+  { value: 'asset_due',   label: 'By asset due date' },
+  { value: 'posting',     label: 'By posting date' },
 ];
 
 function tsOr(value, fallback = 0) {
@@ -163,9 +165,32 @@ export function getComparator(sort) {
       return (a, b) => (b.title || '').localeCompare(a.title || '', undefined, { sensitivity: 'base' });
     case 'modified':
       return (a, b) => tsOr(b.updated_at) - tsOr(a.updated_at);
+    case 'asset_due':
+      return byNullableDateAsc(c => c.asset_due_date);
+    case 'posting':
+      return byNullableDateAsc(c => c.posting_date);
     default:
       return compareForGrid;
   }
+}
+
+// Ascending sort with nulls pushed to the end. When two rows have the
+// same date (or both are null), fall back to newest-first by created_at
+// so the ordering stays stable and useful.
+function byNullableDateAsc(pick) {
+  return (a, b) => {
+    const av = pick(a);
+    const bv = pick(b);
+    if (av && bv) {
+      const at = Date.parse(av);
+      const bt = Date.parse(bv);
+      if (at !== bt) return at - bt;
+      return createdAt(b) - createdAt(a);
+    }
+    if (av) return -1;
+    if (bv) return 1;
+    return createdAt(b) - createdAt(a);
+  };
 }
 
 export function byNumber(concepts, conceptId) {

@@ -36,19 +36,19 @@ export default function ConceptCard({ concept, byId, onOpen, onToggleArchive, ar
       data-status={status}
       data-archived={archived}
       className="group relative text-left bg-paw-card border border-subtle pl-7 pr-6 py-6 cursor-pointer flex flex-col min-h-[220px] hover:bg-paw-elev hover:border-strong hover:-translate-y-0.5 transition-all duration-200 focus:outline-none focus:border-bone"
-      style={{ opacity: archived ? 0.55 : 1, animation: 'fadeUp 0.4s ease backwards' }}
+      style={{ animation: 'fadeUp 0.4s ease backwards' }}
     >
       <span
         aria-hidden
         className="absolute left-0 top-0 bottom-0 w-[3px] group-hover:w-[5px] transition-[width]"
-        style={{ background: accent, opacity: archived ? 0.4 : 1 }}
+        style={{ background: accent }}
       />
 
       <div className="flex items-start justify-between gap-3 mb-3">
         <span className="font-mono text-[10px] tracking-[0.1em] text-bone-dim">{byId}</span>
         <div className="flex items-center gap-2">
           <span
-            className="font-mono text-[11px] uppercase tracking-[0.12em] font-semibold px-2.5 py-1 whitespace-nowrap"
+            className="font-mono text-[11px] uppercase tracking-[0.12em] px-2.5 py-1 whitespace-nowrap"
             style={{ background: pill.bg, color: pill.fg }}
           >
             {STATUS_LABELS[status] || status}
