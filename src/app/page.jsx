@@ -214,6 +214,7 @@ function Vault() {
         byId={editingByNumber}
         allConcepts={concepts}
         userMap={userMap}
+        currentUserId={currentUserId}
         requestFlag={requestFlag}
         onClose={closeModal}
         onSaved={onSaved}

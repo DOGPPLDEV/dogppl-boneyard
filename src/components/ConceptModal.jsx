@@ -25,7 +25,16 @@ import {
   isImage,
   isVideo,
 } from '@/lib/media';
-import { REQUEST_TYPES, loadRequests, createRequest, notifySlack } from '@/lib/requests';
+import {
+  REQUEST_TYPES,
+  loadRequests,
+  createRequest,
+  notifySlack,
+  getAdminUserId,
+  submitCaptionForApproval,
+  notifyCaptionSubmit,
+  notifyCaptionEdited,
+} from '@/lib/requests';
 import { supabase } from '@/lib/supabase';
 import { displayNameFor } from '@/lib/users';
 
@@ -56,12 +65,26 @@ const TIER_TOOLTIP = [
   { tier: 'T3 (Low lift)', body: 'Fast-turn, repeatable. 0–3 day lead. Single images, simple Reels, templates. Typical budget: under $500 / mostly internal team time.' },
 ];
 
-export default function ConceptModal({ open, concept, byId, allConcepts = [], userMap = {}, requestFlag = null, onClose, onSaved, onDeleted, onDuplicated, onArchiveToggled }) {
+export default function ConceptModal({ open, concept, byId, allConcepts = [], userMap = {}, currentUserId = null, requestFlag = null, onClose, onSaved, onDeleted, onDuplicated, onArchiveToggled }) {
   const isNew = !concept;
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [showBudget, setShowBudget] = useState(false);
+  const [adminUserId, setAdminUserId] = useState(null);
+  const [submittingCaption, setSubmittingCaption] = useState(false);
+
+  // Resolve the admin user id once per session. Cached inside
+  // getAdminUserId so this only hits the DB on the first modal open.
+  useEffect(() => {
+    let cancelled = false;
+    getAdminUserId().then(id => {
+      if (!cancelled) setAdminUserId(id);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const isAdmin = Boolean(currentUserId && adminUserId && currentUserId === adminUserId);
 
   // Reset draft when the modal opens with a different concept.
   useEffect(() => {
@@ -109,7 +132,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
 
   const set = (k, v) => setDraft(d => ({ ...d, [k]: v }));
 
-  async function onSave() {
+  async function onSave({ approving = false } = {}) {
     if (!draft.title.trim()) { setError('A concept needs a name.'); return; }
     setError(null);
     setSaving(true);
@@ -117,13 +140,52 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
     const budgetRaw = String(draft.budget || '').replace(/[^\d]/g, '');
     const budgetVal = budgetApplies && budgetRaw ? parseInt(budgetRaw, 10) : null;
     const epigramApplies = EPIGRAM_FORMATS.has(draft.preferred_format);
+
+    // Approve overrides the status dropdown — clicking Approve always
+    // sets the concept to Approved even if the admin left a different
+    // value in the status field.
+    const effectiveStatus = approving ? 'approved' : draft.status;
+
     // Scheduled is a terminal state: flipping to it auto-archives so the
     // concept drops out of the active grid. The reverse (moving away from
     // scheduled) is deliberately NOT auto-unarchived — user unarchives
     // manually from the Archive chip if they want to roll it back.
-    const shouldArchive = statusAutoArchives(draft.status)
+    const shouldArchive = statusAutoArchives(effectiveStatus)
       ? true
       : (concept?.is_archived ?? false);
+
+    // Caption approval state machine on save.
+    const newCaption = draft.caption.trim() || null;
+    const oldCaption = concept?.caption || null;
+    const captionChanged = (oldCaption || '') !== (newCaption || '');
+    const priorCapStatus = concept?.caption_status ?? null;
+
+    let captionStatus = priorCapStatus;
+    let captionPrevious = concept?.caption_previous ?? null;
+    let captionReviewedAt = concept?.caption_reviewed_at ?? null;
+    let notifyEdit = null;
+
+    if (approving) {
+      captionStatus = 'approved';
+      captionReviewedAt = new Date().toISOString();
+      captionPrevious = null;
+    } else if (priorCapStatus === 'proposed' && captionChanged && newCaption) {
+      // Admin edited a proposed caption inline and clicked Save.
+      captionStatus = 'edited';
+      captionPrevious = oldCaption;
+      captionReviewedAt = new Date().toISOString();
+      notifyEdit = {
+        submitterUserId: concept.caption_submitted_by,
+        captionOriginal: oldCaption || '',
+        captionEdited: newCaption || '',
+      };
+    } else if (priorCapStatus === 'approved' && captionChanged) {
+      // Approved caption was re-edited — require re-submission.
+      captionStatus = null;
+      captionReviewedAt = null;
+      captionPrevious = null;
+    }
+
     const payload = {
       id: draft.id,
       title: draft.title.trim(),
@@ -133,22 +195,85 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
       epigram_type: epigramApplies ? (draft.epigram_type || null) : null,
       tier: draft.tier || null,
       budget: budgetVal,
-      status: draft.status,
+      status: effectiveStatus,
       is_archived: shouldArchive,
       brief: draft.brief.trim() || null,
       notes: draft.notes.trim() || null,
-      caption: draft.caption.trim() || null,
+      caption: newCaption,
       mentions: draft.mentions.trim() || null,
       source: draft.source.trim() || null,
       asset_links: draft.asset_links.trim() || null,
       series: draft.series.trim() || null,
       asset_due_date: draft.asset_due_date || null,
       posting_date: draft.posting_date || null,
+      caption_status: captionStatus,
+      caption_previous: captionPrevious,
+      caption_reviewed_at: captionReviewedAt,
     };
-    const { error } = await saveConcept(payload, { isNew });
+
+    const { error: saveErr } = await saveConcept(payload, { isNew });
     setSaving(false);
-    if (error) { setError(error.message); return; }
+    if (saveErr) { setError(saveErr.message); return; }
+
+    // Fire the edit-notification email out of band. Non-fatal: the DB
+    // write is already committed, so a Resend outage does not block the
+    // save. Errors surface in-modal but the modal still closes on the
+    // next tick because onSaved() runs regardless.
+    if (notifyEdit) {
+      const submitter = notifyEdit.submitterUserId
+        ? userMap?.[notifyEdit.submitterUserId]
+        : null;
+      const toEmail = submitter?.email || null;
+      if (toEmail) {
+        const editor = currentUserId ? userMap?.[currentUserId] : null;
+        const { error: emailErr } = await notifyCaptionEdited({
+          toEmail,
+          submitterName: submitter?.display_name || submitter?.email || null,
+          editorName: editor?.display_name || editor?.email || null,
+          concept: { id: draft.id, title: draft.title.trim() },
+          byId,
+          captionOriginal: notifyEdit.captionOriginal,
+          captionEdited: notifyEdit.captionEdited,
+          appOrigin: window.location.origin,
+        });
+        if (emailErr) {
+          console.warn('[caption edit] email notify failed:', emailErr.message);
+        }
+      }
+    }
+
     onSaved(payload);
+  }
+
+  async function onApprove() {
+    await onSave({ approving: true });
+  }
+
+  async function onSubmitCaption() {
+    if (!concept?.id) return;
+    if (!draft.caption.trim()) { setError('Add a caption before submitting for approval.'); return; }
+    setError(null);
+    setSubmittingCaption(true);
+    const { data, error: submitErr } = await submitCaptionForApproval(concept.id);
+    if (submitErr) {
+      setSubmittingCaption(false);
+      setError(submitErr.message);
+      return;
+    }
+    // Update the parent grid so caption_status flips locally without a
+    // page refresh. Slack ping fires next; failures are non-fatal.
+    onSaved(data || { ...concept, caption_status: 'proposed' });
+    const submitter = currentUserId ? userMap?.[currentUserId] : null;
+    const { error: slackErr } = await notifyCaptionSubmit({
+      concept,
+      byId,
+      submitterLabel: submitter?.display_name || submitter?.email || 'someone',
+      appOrigin: window.location.origin,
+    });
+    setSubmittingCaption(false);
+    if (slackErr) {
+      setError(`Submitted, but Slack notification failed: ${slackErr.message}`);
+    }
   }
 
   async function onDuplicate() {
@@ -323,6 +448,19 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
           <Textarea value={draft.caption} onChange={v => set('caption', v)} placeholder="The post copy as it will read on the feed." rows={3} />
         </Field>
 
+        {!isNew && (
+          <CaptionApprovalBlock
+            concept={concept}
+            draftCaption={draft.caption}
+            isAdmin={isAdmin}
+            userMap={userMap}
+            submittingCaption={submittingCaption}
+            saving={saving}
+            onSubmitCaption={onSubmitCaption}
+            onApprove={onApprove}
+          />
+        )}
+
         <div className="grid sm:grid-cols-2 gap-4">
           <Field label="Mentions">
             <Input value={draft.mentions} onChange={v => set('mentions', v)} placeholder="@dogppl, @collaborator…" />
@@ -445,6 +583,139 @@ function CurrencyInput({ value, onChange }) {
         placeholder="—"
         className="w-full bg-paw-deep border border-strong text-bone text-sm pl-7 pr-3.5 py-3 outline-none focus:border-bone transition-colors"
       />
+    </div>
+  );
+}
+
+// Renders the caption approval controls (Submit for approval / Approve /
+// state pills). Behavior depends on the persisted caption_status on the
+// concept and whether the draft caption has drifted from the saved
+// caption. Non-admins never see the Approve button, but they do see the
+// state (so Carly can tell Alex still hasn't reviewed).
+function CaptionApprovalBlock({
+  concept,
+  draftCaption,
+  isAdmin,
+  userMap,
+  submittingCaption,
+  saving,
+  onSubmitCaption,
+  onApprove,
+}) {
+  const persisted = (concept?.caption || '').trim();
+  const current   = (draftCaption || '').trim();
+  const hasCaption = current.length > 0;
+  const changedSincePersist = current !== persisted;
+  const status = concept?.caption_status ?? null;
+  const busy = saving || submittingCaption;
+
+  // caption_status is derived from the persisted row, so a caption edit
+  // that flips the state (e.g. approved -> null on re-edit) shows in the
+  // UI only after save. We render an "unsaved changes" hint in the two
+  // paths where that gap would confuse the reader.
+  if (status === 'proposed') {
+    const submitter = concept?.caption_submitted_by
+      ? userMap?.[concept.caption_submitted_by]
+      : null;
+    const submitterLabel = submitter?.display_name || submitter?.email || 'someone';
+    return (
+      <div
+        className="mb-6 -mt-2 px-4 py-3 border"
+        style={{ background: 'rgba(74, 122, 47, 0.10)', borderColor: 'var(--grass)' }}
+      >
+        <div className="flex items-center gap-3 flex-wrap">
+          <span
+            className="font-mono text-[10px] uppercase tracking-[0.14em] px-2 py-1"
+            style={{ background: 'var(--grass)', color: 'var(--bone)' }}
+          >
+            Waiting for approval
+          </span>
+          <span className="font-mono text-[11px] text-mud">
+            Submitted by {submitterLabel}
+            {concept.caption_submitted_at ? ` · ${relativeTime(concept.caption_submitted_at)}` : ''}
+          </span>
+          {isAdmin && !changedSincePersist && (
+            <button
+              type="button"
+              onClick={onApprove}
+              disabled={busy}
+              className="ml-auto bg-grass hover:bg-grass-bright text-bone font-mono text-[11px] uppercase tracking-[0.12em] px-4 py-2 transition-colors disabled:opacity-60"
+            >
+              {busy ? 'Approving…' : 'Approve'}
+            </button>
+          )}
+        </div>
+        {isAdmin && changedSincePersist && (
+          <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-mud">
+            You've edited the caption. Save to send changes back to {submitterLabel}.
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (status === 'approved' && !changedSincePersist) {
+    return (
+      <div className="mb-6 -mt-2 flex items-center gap-3 flex-wrap">
+        <span
+          className="font-mono text-[10px] uppercase tracking-[0.14em] px-2 py-1"
+          style={{ background: 'var(--grass-bright)', color: 'var(--paw)' }}
+        >
+          Caption approved
+        </span>
+        {concept?.caption_reviewed_at && (
+          <span className="font-mono text-[11px] text-mud">
+            {relativeTime(concept.caption_reviewed_at)}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  if (status === 'edited' && !changedSincePersist) {
+    return (
+      <div className="mb-6 -mt-2 flex items-center gap-3 flex-wrap">
+        <span
+          className="font-mono text-[10px] uppercase tracking-[0.14em] px-2 py-1"
+          style={{ background: 'var(--mud)', color: 'var(--bone)' }}
+        >
+          Edited by admin
+        </span>
+        <button
+          type="button"
+          onClick={onSubmitCaption}
+          disabled={busy || !hasCaption}
+          className="ml-auto text-mud border border-mud hover:text-bone hover:border-bone font-mono text-[11px] uppercase tracking-[0.12em] px-4 py-2 transition-colors disabled:opacity-50"
+        >
+          {submittingCaption ? 'Submitting…' : 'Resubmit for approval'}
+        </button>
+      </div>
+    );
+  }
+
+  // status === null, or status === 'approved'/'edited' with an unsaved
+  // caption change. Show Submit and, if drift, a note about it.
+  return (
+    <div className="mb-6 -mt-2 flex items-center gap-3 flex-wrap">
+      <button
+        type="button"
+        onClick={onSubmitCaption}
+        disabled={busy || !hasCaption || changedSincePersist}
+        title={changedSincePersist ? 'Save the caption first, then submit.' : 'Send this caption to Alex for approval'}
+        className="bg-grass hover:bg-grass-bright text-bone font-mono text-[11px] uppercase tracking-[0.12em] px-4 py-2 transition-colors disabled:opacity-50"
+      >
+        {submittingCaption ? 'Submitting…' : 'Submit for approval'}
+      </button>
+      {status === 'approved' && changedSincePersist && (
+        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-mud">
+          Changed since approval. Save, then resubmit.
+        </span>
+      )}
+      {!hasCaption && (
+        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-bone-dim">
+          Add a caption first.
+        </span>
+      )}
     </div>
   );
 }
