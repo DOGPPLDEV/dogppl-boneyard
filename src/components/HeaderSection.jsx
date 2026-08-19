@@ -11,7 +11,12 @@ export default function HeaderSection({
   collapsed = false,
   onToggleCollapsed,
 }) {
-  const total = concepts.length;
+  let activeCount = 0;
+  let archivedCount = 0;
+  for (const c of concepts) {
+    if (c.is_archived) archivedCount++;
+    else activeCount++;
+  }
   const bars = pillarBalance(concepts);
   const budget = computeBudgetSummary(concepts);
 
@@ -60,8 +65,8 @@ export default function HeaderSection({
           <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-mud">
             DOG PPL · Concept Vault
           </div>
-          <h1 className="font-display font-light tracking-[-0.04em] leading-[0.95] opsz-144 text-[clamp(48px,7vw,96px)] mt-2">
-            The <em className="italic font-light text-sand">Boneyard</em>
+          <h1 className="font-display font-light tracking-[-0.04em] leading-[0.95] opsz-144 text-[clamp(48px,7vw,96px)] mt-2 text-bone">
+            The <em className="italic font-light">Boneyard</em>
           </h1>
         </div>
         <p className="font-display italic font-light text-bone-dim text-base max-w-[320px] text-left md:text-right leading-snug">
@@ -73,10 +78,15 @@ export default function HeaderSection({
         <>
           <div className="grid grid-cols-1 md:grid-cols-[auto_1fr_auto] gap-6 md:gap-12 items-center mt-10 pt-6 border-t border-subtle">
             <div className="flex items-baseline gap-3">
-              <div className="font-display font-light opsz-144 text-[56px] leading-none">{total}</div>
+              <div className="font-display font-light opsz-144 text-[56px] leading-none">{activeCount}</div>
               <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-bone-dim leading-tight">
-                Concepts<br />In Vault
+                Active<br />Concepts
               </div>
+              {archivedCount > 0 && (
+                <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-bone-dim leading-tight ml-2 pl-3 border-l border-subtle">
+                  <span className="text-mud">{archivedCount}</span> archived
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-2">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AuthGate from '@/components/AuthGate';
 import HeaderSection from '@/components/HeaderSection';
@@ -94,11 +94,21 @@ function Vault() {
     }
   }
 
-  // /c/[id] redirects here with ?concept=<id> — open the modal once concepts load.
+  // /c/[id] redirects here with ?concept=<id> — open the modal once
+  // concepts load. Tracked via ref so that a subsequent concepts-state
+  // change (e.g. after saving from inside the deep-linked modal) does
+  // not re-trigger the auto-open. Without this guard, hitting Approve
+  // on a Slack-linked concept would immediately reopen the modal since
+  // router.replace clears wantedConceptId asynchronously.
+  const autoOpenedFor = useRef(null);
   useEffect(() => {
     if (!wantedConceptId || loading) return;
+    if (autoOpenedFor.current === wantedConceptId) return;
     const exists = concepts.some(c => c.id === wantedConceptId);
-    if (exists) openExisting(wantedConceptId);
+    if (exists) {
+      autoOpenedFor.current = wantedConceptId;
+      openExisting(wantedConceptId);
+    }
   }, [wantedConceptId, loading, concepts]);
 
   function openExisting(id)  { setModalConceptId(id); setModalOpen(true); }
