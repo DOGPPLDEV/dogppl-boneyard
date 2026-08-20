@@ -279,6 +279,96 @@ export async function saveConcept(detail, { isNew = false } = {}) {
   return await supabase.from('concept_details').upsert(payload);
 }
 
+// Partial UPDATE used by the modal's debounced auto-save. Distinct from
+// saveConcept above in three ways:
+//   1. UPDATE, not UPSERT — auto-save never creates a new row, it only
+//      writes into an existing concept_details record.
+//   2. Caller passes only the fields it wants to change; anything else
+//      is preserved. In particular, caption_status / caption_previous /
+//      caption_reviewed_at are NOT touched by auto-save. The state
+//      machine for those columns only runs on explicit Save/Approve/
+//      Submit paths (see ConceptModal.onSave).
+//   3. No side effects. Snapshot writes and Slack/email notifications
+//      are the caller's responsibility.
+export async function autoSaveConcept(conceptId, fields) {
+  if (!supabase || !conceptId) return { error: null };
+  const { data: userData } = await supabase.auth.getUser();
+  const uid = userData?.user?.id ?? null;
+  const payload = {
+    ...fields,
+    updated_at: new Date().toISOString(),
+    updated_by: uid,
+  };
+  return await supabase.from('concept_details').update(payload).eq('id', conceptId);
+}
+
+// Load prior snapshots for a concept, oldest first so the modal can
+// treat the returned array as an ordered timeline with cursor==0 at
+// the beginning and cursor==length-1 at "current".
+export async function loadSnapshots(conceptId, limit = 50) {
+  if (!supabase || !conceptId) return [];
+  const { data, error } = await supabase
+    .from('concept_history')
+    .select('id, snapshot, edited_by, edited_at')
+    .eq('concept_id', conceptId)
+    .order('edited_at', { ascending: true })
+    .limit(limit);
+  if (error) throw error;
+  return data || [];
+}
+
+// Insert a snapshot row, then trim the log to `cap` newest entries per
+// concept. The trim is best-effort: if it fails we've still recorded
+// the snapshot, and the extra rows are harmless log data.
+export async function writeSnapshotAndTrim(conceptId, snapshot, cap = 50) {
+  if (!supabase || !conceptId) return { data: null, error: null };
+  const { data: userData } = await supabase.auth.getUser();
+  const uid = userData?.user?.id ?? null;
+  const { data, error } = await supabase
+    .from('concept_history')
+    .insert({ concept_id: conceptId, snapshot, edited_by: uid })
+    .select()
+    .single();
+  if (error) return { data: null, error };
+
+  // Trim: find the (cap+1)-th newest row's edited_at; delete anything
+  // older. Doing it in two queries keeps the client dependency-free and
+  // avoids needing a Postgres function.
+  const { data: keep } = await supabase
+    .from('concept_history')
+    .select('edited_at')
+    .eq('concept_id', conceptId)
+    .order('edited_at', { ascending: false })
+    .limit(cap + 1);
+  if (keep && keep.length > cap) {
+    const cutoff = keep[cap].edited_at;
+    await supabase
+      .from('concept_history')
+      .delete()
+      .eq('concept_id', conceptId)
+      .lte('edited_at', cutoff);
+  }
+  return { data, error: null };
+}
+
+// Delete snapshots strictly newer than the given row id — used when the
+// user makes a fresh edit after Undo-ing, so the "divergent branch"
+// is dropped and history stays linear.
+export async function deleteSnapshotsAfter(conceptId, keepUpToId) {
+  if (!supabase || !conceptId || !keepUpToId) return { error: null };
+  const { data: pivot, error: pivotErr } = await supabase
+    .from('concept_history')
+    .select('edited_at')
+    .eq('id', keepUpToId)
+    .maybeSingle();
+  if (pivotErr || !pivot) return { error: pivotErr || null };
+  return await supabase
+    .from('concept_history')
+    .delete()
+    .eq('concept_id', conceptId)
+    .gt('edited_at', pivot.edited_at);
+}
+
 // Pick the next title when duplicating. Strips a trailing integer if
 // present and increments; otherwise appends " 2". Then bumps past any
 // titles that already exist (case-insensitive) so we never silently

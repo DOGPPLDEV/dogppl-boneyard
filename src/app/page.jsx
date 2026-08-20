@@ -119,7 +119,7 @@ function Vault() {
     if (wantedConceptId) router.replace('/', { scroll: false });
   }
 
-  function onSaved(saved) {
+  function onSaved(saved, { keepOpen = false } = {}) {
     setConcepts(prev => {
       const idx = prev.findIndex(c => c.id === saved.id);
       const merged = idx >= 0
@@ -127,7 +127,7 @@ function Vault() {
         : [{ ...saved, updated_at: new Date().toISOString() }, ...prev];
       return merged.sort(compareForGrid);
     });
-    closeModal();
+    if (!keepOpen) closeModal();
   }
 
   function onDuplicated(dup) {

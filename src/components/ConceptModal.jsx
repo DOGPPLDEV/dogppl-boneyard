@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   STATUSES,
   STATUS_LABELS,
@@ -9,6 +9,10 @@ import {
   EPIGRAM_FORMATS,
   EPIGRAM_TYPES,
   saveConcept,
+  autoSaveConcept,
+  loadSnapshots,
+  writeSnapshotAndTrim,
+  deleteSnapshotsAfter,
   deleteConcept,
   duplicateConcept,
   genConceptId,
@@ -72,6 +76,20 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
   const [showBudget, setShowBudget] = useState(false);
   const [adminUserId, setAdminUserId] = useState(null);
 
+  // Auto-save + history state.
+  const [dirty, setDirty] = useState(false);
+  const [saveStatus, setSaveStatus] = useState('idle'); // idle | saving | saved | error
+  const [lastSavedAt, setLastSavedAt] = useState(null);
+  const [snapshots, setSnapshots] = useState([]);
+  const [cursor, setCursor] = useState(-1);
+  const [snapshotsLoaded, setSnapshotsLoaded] = useState(false);
+  const autoSaveInFlightRef = useRef(false);
+  // Edit generation counter — bumped on every user keystroke. Captured
+  // at auto-save start; if it differs at auto-save completion, the user
+  // typed during the save, so we leave dirty=true so the next debounce
+  // tick catches the newer edits.
+  const editGenerationRef = useRef(0);
+
   // Resolve the admin user id once per session. Cached inside
   // getAdminUserId so this only hits the DB on the first modal open.
   useEffect(() => {
@@ -116,7 +134,56 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
       setShowBudget(false);
     }
     setError(null);
-  }, [open, concept]);
+    // Reset auto-save + history session state for the new modal open.
+    setDirty(false);
+    setSaveStatus('idle');
+    setLastSavedAt(null);
+    setSnapshots([]);
+    setCursor(-1);
+    setSnapshotsLoaded(false);
+    autoSaveInFlightRef.current = false;
+    // Only reset when the modal opens or a different concept is loaded.
+    // Auto-save pushes fresh field values up to the parent grid, which
+    // causes the concept prop to change reference — but the id stays
+    // the same, so we don't want to wipe the user's in-progress draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, concept?.id]);
+
+  // Load prior history snapshots (or seed one from the current concept
+  // if this concept has never been snapshotted). The seed lets Undo
+  // walk back to "the state as you opened it" even for the very first
+  // edit — otherwise the first auto-save would be the earliest thing
+  // Undo could reach.
+  useEffect(() => {
+    if (!open || isNew || !concept?.id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const rows = await loadSnapshots(concept.id);
+        if (cancelled) return;
+        if (rows.length === 0) {
+          const seed = extractSnapshotFields(concept);
+          const { data: seedRow, error: seedErr } = await writeSnapshotAndTrim(concept.id, seed);
+          if (cancelled) return;
+          if (seedErr || !seedRow) {
+            setSnapshots([]);
+            setCursor(-1);
+          } else {
+            setSnapshots([seedRow]);
+            setCursor(0);
+          }
+        } else {
+          setSnapshots(rows);
+          setCursor(rows.length - 1);
+        }
+      } catch (err) {
+        console.warn('[history] load failed:', err.message || err);
+      } finally {
+        if (!cancelled) setSnapshotsLoaded(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, isNew, concept?.id]);
 
   // Escape closes.
   useEffect(() => {
@@ -126,9 +193,146 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  const set = useCallback((k, v) => {
+    setDraft(d => ({ ...d, [k]: v }));
+    setDirty(true);
+    editGenerationRef.current += 1;
+  }, []);
 
-  const set = (k, v) => setDraft(d => ({ ...d, [k]: v }));
+  // Debounced auto-save. Fires 1s after the last field change while
+  // dirty. Skips new concepts (they need explicit Save to exist in DB
+  // in the first place) and pauses while snapshots are still loading
+  // or a manual save is in flight.
+  useEffect(() => {
+    if (!open || isNew || !concept?.id) return;
+    if (!dirty || !snapshotsLoaded || saving) return;
+    if (!draft.title.trim()) return;
+    const timer = setTimeout(() => {
+      performAutoSave();
+    }, 1000);
+    return () => clearTimeout(timer);
+    // performAutoSave is a stable enclosed closure — it reads latest
+    // state via the setters, so we don't need it in deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, dirty, open, isNew, concept?.id, snapshotsLoaded, saving]);
+
+  async function performAutoSave() {
+    if (autoSaveInFlightRef.current) return;
+    if (!concept?.id) return;
+    autoSaveInFlightRef.current = true;
+    const generationAtStart = editGenerationRef.current;
+    setSaveStatus('saving');
+    try {
+      const fields = extractAutoSaveFields(draft, concept);
+
+      // If the user is "in the past" (cursor < latest) and made a new
+      // edit, truncate the divergent branch before writing the new
+      // snapshot so history stays linear.
+      if (cursor >= 0 && cursor < snapshots.length - 1) {
+        const keepUpTo = snapshots[cursor]?.id;
+        if (keepUpTo) {
+          await deleteSnapshotsAfter(concept.id, keepUpTo);
+          setSnapshots(prev => prev.slice(0, cursor + 1));
+        }
+      }
+
+      const { error: writeErr } = await autoSaveConcept(concept.id, fields);
+      if (writeErr) throw writeErr;
+
+      const snapshot = { ...extractSnapshotFields(concept), ...fields };
+      const { data: newRow, error: snapErr } = await writeSnapshotAndTrim(concept.id, snapshot);
+      if (snapErr) throw snapErr;
+
+      if (newRow) {
+        setSnapshots(prev => [...prev, newRow]);
+        setCursor(prev => prev + 1);
+      }
+      // Push the fresh fields up to the parent grid so the card and any
+      // other view reflect the auto-saved state without waiting for a
+      // full refresh. keepOpen prevents the modal from closing.
+      onSaved({ id: concept.id, ...fields }, { keepOpen: true });
+      // Only clear dirty if the user didn't type anything new during the
+      // save. Otherwise the newer edits are still pending and the next
+      // debounce tick should fire.
+      if (editGenerationRef.current === generationAtStart) {
+        setDirty(false);
+      }
+      setSaveStatus('saved');
+      setLastSavedAt(Date.now());
+    } catch (err) {
+      console.warn('[auto-save] failed:', err.message || err);
+      setSaveStatus('error');
+    } finally {
+      autoSaveInFlightRef.current = false;
+    }
+  }
+
+  const onUndo = useCallback(async () => {
+    if (cursor <= 0 || !concept?.id) return;
+    const target = snapshots[cursor - 1]?.snapshot;
+    if (!target) return;
+    setSaveStatus('saving');
+    try {
+      // Restore the whole snapshot to the DB, including state-machine
+      // columns (caption_status etc). Undo is meant to fully revert.
+      const { error: saveErr } = await saveConcept({ id: concept.id, ...target });
+      if (saveErr) throw saveErr;
+      // Reflect the restored values in the draft so the modal shows
+      // what the DB now holds. Preserve the concept id.
+      setDraft(d => ({
+        ...d,
+        title:            target.title            ?? '',
+        description:      target.description      ?? '',
+        pillar:           target.pillar           ?? 'DOG',
+        preferred_format: target.preferred_format ?? 'IG Single Image',
+        epigram_type:     target.epigram_type     ?? '',
+        status:           target.status           ?? 'idea',
+        tier:             target.tier             ?? 'T2',
+        budget:           target.budget == null ? '' : String(target.budget),
+        brief:            target.brief            ?? '',
+        notes:            target.notes            ?? '',
+        caption:          target.caption          ?? '',
+        mentions:         target.mentions         ?? '',
+        source:           target.source           ?? '',
+        asset_links:      target.asset_links      ?? '',
+        series:           target.series           ?? '',
+        asset_due_date:   target.asset_due_date   ?? '',
+        posting_date:     target.posting_date     ?? '',
+      }));
+      setCursor(cursor - 1);
+      setDirty(false); // restore is not a user edit — don't re-fire auto-save
+      setSaveStatus('saved');
+      setLastSavedAt(Date.now());
+      // Push the restored fields up so the caption approval block and
+      // the card reflect the reverted caption_status / values without a
+      // page refresh. keepOpen keeps the modal on-screen.
+      onSaved({ id: concept.id, ...target }, { keepOpen: true });
+    } catch (err) {
+      console.warn('[undo] failed:', err.message || err);
+      setSaveStatus('error');
+    }
+  }, [cursor, snapshots, concept?.id, onSaved]);
+
+  // Cmd+Z / Ctrl+Z triggers Undo, but only when focus is NOT inside a
+  // text input or textarea — otherwise the browser's native "undo my
+  // last typed word" inside the field would be hijacked.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = e => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key !== 'z' && e.key !== 'Z') return;
+      if (e.shiftKey) return; // reserved for potential redo later
+      const tag = e.target?.tagName?.toLowerCase();
+      const editable = tag === 'input' || tag === 'textarea' || e.target?.isContentEditable;
+      if (editable) return;
+      e.preventDefault();
+      onUndo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onUndo]);
+
+  if (!open) return null;
 
   async function onSave({ approving = false, submitting = false } = {}) {
     if (!draft.title.trim()) { setError('A concept needs a name.'); return; }
@@ -231,6 +435,22 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
     const { error: saveErr } = await saveConcept(payload, { isNew });
     setSaving(false);
     if (saveErr) { setError(saveErr.message); return; }
+
+    // Manual save also snapshots so Undo can walk back through explicit
+    // Save/Approve/Submit points, not just auto-saves. Non-fatal: the
+    // DB write is already committed either way. Only fire for existing
+    // concepts — a fresh insert has no prior state worth diffing.
+    if (!isNew) {
+      const snapshot = extractSnapshotFields(payload);
+      const { data: newRow } = await writeSnapshotAndTrim(payload.id, snapshot);
+      if (newRow) {
+        setSnapshots(prev => [...prev, newRow]);
+        setCursor(prev => prev + 1);
+      }
+      setLastSavedAt(Date.now());
+      setSaveStatus('saved');
+      setDirty(false);
+    }
 
     // Fire the edit-notification email out of band. Non-fatal: the DB
     // write is already committed, so a Resend outage does not block the
@@ -344,17 +564,30 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
         <div className="flex items-start justify-between gap-4 mb-1 pr-8">
           <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-mud flex items-center gap-2 flex-wrap">
             <span>{isNew ? 'New Concept' : `${byId || draft.id} · ${STATUS_LABELS[draft.status] || draft.status}`}</span>
+            {!isNew && <SaveStatusChip status={saveStatus} lastSavedAt={lastSavedAt} />}
           </div>
-          {!isNew && (
-            <button
-              onClick={onDuplicate}
-              disabled={saving}
-              title="Create a copy of this concept as a new Idea Proposed"
-              className="font-mono text-[10px] uppercase tracking-[0.18em] text-mud border border-mud px-3 py-1.5 hover:text-bone hover:border-bone transition-colors disabled:opacity-60 whitespace-nowrap"
-            >
-              + Duplicate
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {!isNew && (
+              <button
+                onClick={onUndo}
+                disabled={cursor <= 0 || saving}
+                title={cursor <= 0 ? 'Nothing to undo' : 'Restore the previous version (⌘Z)'}
+                className="font-mono text-[10px] uppercase tracking-[0.18em] text-mud border border-mud px-3 py-1.5 hover:text-bone hover:border-bone transition-colors disabled:opacity-40 whitespace-nowrap"
+              >
+                ↶ Undo
+              </button>
+            )}
+            {!isNew && (
+              <button
+                onClick={onDuplicate}
+                disabled={saving}
+                title="Create a copy of this concept as a new Idea Proposed"
+                className="font-mono text-[10px] uppercase tracking-[0.18em] text-mud border border-mud px-3 py-1.5 hover:text-bone hover:border-bone transition-colors disabled:opacity-60 whitespace-nowrap"
+              >
+                + Duplicate
+              </button>
+            )}
+          </div>
         </div>
         <h2 className="font-display text-4xl font-light tracking-[-0.02em] opsz-72 mb-2">
           {isNew ? 'Add to the Boneyard' : (concept.title || '(untitled)')}
@@ -534,6 +767,118 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
       </div>
     </div>
   );
+}
+
+// Small ambient status chip near the modal id/status line. Ticks every
+// 15s so a "Saved 45s ago" label doesn't get stale while the user reads
+// the concept without editing.
+function SaveStatusChip({ status, lastSavedAt }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!lastSavedAt || status !== 'saved') return;
+    const timer = setInterval(() => setTick(t => t + 1), 15000);
+    return () => clearInterval(timer);
+  }, [lastSavedAt, status]);
+  if (status === 'idle') return null;
+  if (status === 'saving') {
+    return (
+      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-mud">
+        Saving…
+      </span>
+    );
+  }
+  if (status === 'error') {
+    return (
+      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-rust">
+        Save failed — retrying on next edit
+      </span>
+    );
+  }
+  // 'saved'
+  const label = lastSavedAt ? `Saved ${relativeSince(lastSavedAt)}` : 'Saved';
+  return (
+    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-grass-bright">
+      {label}
+    </span>
+  );
+}
+
+function relativeSince(ms) {
+  const diff = Math.max(0, Date.now() - ms);
+  const sec = Math.round(diff / 1000);
+  if (sec < 5) return 'just now';
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.round(min / 60);
+  return `${hr}h ago`;
+}
+
+// Fields the debounced auto-save writes back to concept_details. The
+// caption_status state machine columns are intentionally excluded so
+// typing never accidentally fires an approval-flow transition — those
+// only change on explicit Save / Approve / Submit.
+function extractAutoSaveFields(draft, concept) {
+  const budgetApplies = draft.tier === 'T1' || draft.tier === 'T2';
+  const budgetRaw = String(draft.budget || '').replace(/[^\d]/g, '');
+  const budgetVal = budgetApplies && budgetRaw ? parseInt(budgetRaw, 10) : null;
+  const epigramApplies = EPIGRAM_FORMATS.has(draft.preferred_format);
+  const shouldArchive = statusAutoArchives(draft.status)
+    ? true
+    : (concept?.is_archived ?? false);
+  return {
+    title:            draft.title.trim(),
+    description:      draft.description.trim() || null,
+    pillar:           draft.pillar,
+    preferred_format: draft.preferred_format || null,
+    epigram_type:     epigramApplies ? (draft.epigram_type || null) : null,
+    tier:             draft.tier || null,
+    budget:           budgetVal,
+    status:           draft.status,
+    is_archived:      shouldArchive,
+    brief:            draft.brief.trim() || null,
+    notes:            draft.notes.trim() || null,
+    caption:          draft.caption.trim() || null,
+    mentions:         draft.mentions.trim() || null,
+    source:           draft.source.trim() || null,
+    asset_links:      draft.asset_links.trim() || null,
+    series:           draft.series.trim() || null,
+    asset_due_date:   draft.asset_due_date || null,
+    posting_date:     draft.posting_date || null,
+  };
+}
+
+// Frozen row content captured into concept_history. Explicit column list
+// (rather than a plain `...row` spread) so we don't accidentally snapshot
+// autoincrementing metadata like updated_at, created_at, ids, or the
+// legacy target_date column that Phase 1 retired.
+function extractSnapshotFields(row) {
+  if (!row) return {};
+  return {
+    title:                row.title                ?? null,
+    description:          row.description          ?? null,
+    pillar:               row.pillar               ?? null,
+    preferred_format:     row.preferred_format     ?? null,
+    epigram_type:         row.epigram_type         ?? null,
+    tier:                 row.tier                 ?? null,
+    budget:               row.budget               ?? null,
+    status:               row.status               ?? null,
+    is_archived:          row.is_archived          ?? false,
+    brief:                row.brief                ?? null,
+    notes:                row.notes                ?? null,
+    caption:              row.caption              ?? null,
+    mentions:             row.mentions             ?? null,
+    source:               row.source               ?? null,
+    asset_links:          row.asset_links          ?? null,
+    series:               row.series               ?? null,
+    asset_due_date:       row.asset_due_date       ?? null,
+    posting_date:         row.posting_date         ?? null,
+    caption_status:       row.caption_status       ?? null,
+    caption_previous:     row.caption_previous     ?? null,
+    caption_submitted_at: row.caption_submitted_at ?? null,
+    caption_submitted_by: row.caption_submitted_by ?? null,
+    caption_reviewed_at:  row.caption_reviewed_at  ?? null,
+  };
 }
 
 function Field({ label, children }) {
