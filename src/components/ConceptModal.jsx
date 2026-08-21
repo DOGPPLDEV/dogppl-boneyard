@@ -25,6 +25,8 @@ import {
   uploadMedia,
   deleteMedia,
   signedUrl,
+  signedDownloadUrl,
+  deriveDownloadName,
   validateFile,
   isImage,
   isVideo,
@@ -718,7 +720,7 @@ export default function ConceptModal({ open, concept, byId, allConcepts = [], us
           <Input value={draft.series} onChange={v => set('series', v)} placeholder="Leave blank for one-off concepts." />
         </Field>
 
-        {!isNew && <MediaSection conceptId={draft.id} />}
+        {!isNew && <MediaSection conceptId={draft.id} conceptTitle={draft.title} />}
 
         {!isNew && (
           <RequestSection
@@ -1200,12 +1202,14 @@ function EditedBy({ concept, userMap, className = '' }) {
   );
 }
 
-function MediaSection({ conceptId }) {
+function MediaSection({ conceptId, conceptTitle }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState(null);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -1259,11 +1263,79 @@ function MediaSection({ conceptId }) {
     handleFiles(e.dataTransfer.files);
   }
 
+  async function handleDownloadAll() {
+    if (items.length === 0) return;
+    setBulkError(null);
+    // Single-file: skip the zip and hand off to a plain signed download.
+    if (items.length === 1) {
+      const only = items[0];
+      const filename = deriveDownloadName(only.file_path);
+      const url = await signedDownloadUrl(only.file_path, filename);
+      if (!url) { setBulkError('Could not generate download link.'); return; }
+      triggerDownload(url, filename);
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const { default: JSZip } = await import('jszip');
+      const zip = new JSZip();
+      // If two assets slugify to the same base name, suffix -1, -2, ...
+      const nameCounts = new Map();
+      for (const row of items) {
+        const url = await signedUrl(row.file_path);
+        if (!url) throw new Error(`Could not sign ${row.file_path}`);
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Fetch ${res.status} for ${row.file_path}`);
+        const blob = await res.blob();
+        const base = deriveDownloadName(row.file_path);
+        const seen = nameCounts.get(base) || 0;
+        nameCounts.set(base, seen + 1);
+        let name = base;
+        if (seen > 0) {
+          const dot = base.lastIndexOf('.');
+          const stem = dot > 0 ? base.slice(0, dot) : base;
+          const ext = dot > 0 ? base.slice(dot) : '';
+          name = `${stem}-${seen}${ext}`;
+        }
+        zip.file(name, blob);
+      }
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const zipUrl = URL.createObjectURL(zipBlob);
+      triggerDownload(zipUrl, `${slugifyForFilename(conceptTitle)}-assets.zip`);
+      // Revoke on the next tick — Safari sometimes cancels the download
+      // if the object URL is revoked before the browser has grabbed it.
+      setTimeout(() => URL.revokeObjectURL(zipUrl), 60_000);
+    } catch (e) {
+      setBulkError(e.message || String(e));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  const bulkLabel = bulkBusy
+    ? 'Zipping…'
+    : items.length === 1
+      ? '↓ Download'
+      : `↓ Download all (${items.length})`;
+
   return (
     <div className="mt-6 pt-5 border-t border-subtle">
-      <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-bone-dim mb-3">
-        Media
-      </h3>
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-bone-dim">
+          Media
+        </h3>
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={handleDownloadAll}
+            disabled={bulkBusy}
+            title={items.length === 1 ? 'Download this file' : 'Download every asset as a .zip'}
+            className="min-h-[44px] font-mono text-[10px] uppercase tracking-[0.18em] text-mud border border-mud hover:text-bone hover:border-bone px-3 py-2 transition-colors disabled:opacity-60 whitespace-nowrap"
+          >
+            {bulkLabel}
+          </button>
+        )}
+      </div>
 
       <div
         onClick={() => fileInputRef.current?.click()}
@@ -1290,6 +1362,11 @@ function MediaSection({ conceptId }) {
       {error && (
         <div className="mt-2 text-rust text-xs border border-rust/30 px-3 py-2">{error}</div>
       )}
+      {bulkError && (
+        <div className="mt-2 text-rust text-xs border border-rust/30 px-3 py-2">
+          Download failed: {bulkError}
+        </div>
+      )}
 
       {loading ? (
         <div className="font-display italic text-bone-dim text-[13px] py-3">Loading media…</div>
@@ -1306,30 +1383,94 @@ function MediaSection({ conceptId }) {
   );
 }
 
+function triggerDownload(url, filename) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  // Safari needs the anchor in the DOM before .click() to honor the
+  // download attribute reliably.
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+// Concept titles have arbitrary casing/punctuation; normalize to a
+// filesystem-friendly stem for the zip name. Falls back to "concept"
+// so we never emit "-assets.zip" with an empty prefix.
+function slugifyForFilename(title) {
+  const s = (title || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return s || 'concept';
+}
+
 function MediaThumb({ row, onRemove, disabled }) {
-  const [url, setUrl] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [downloadUrl, setDownloadUrl] = useState(null);
+  const [downloadError, setDownloadError] = useState(null);
+  const filename = deriveDownloadName(row.file_path);
 
   useEffect(() => {
     let cancelled = false;
-    signedUrl(row.file_path).then(u => { if (!cancelled) setUrl(u); });
+    signedUrl(row.file_path).then(u => { if (!cancelled) setPreviewUrl(u); });
+    signedDownloadUrl(row.file_path, filename).then(u => {
+      if (cancelled) return;
+      if (u) {
+        setDownloadUrl(u);
+        setDownloadError(null);
+      } else {
+        setDownloadError('Could not prepare download link.');
+      }
+    });
     return () => { cancelled = true; };
-  }, [row.file_path]);
+  }, [row.file_path, filename]);
 
   const img = isImage(row.file_type);
   const vid = isVideo(row.file_type);
 
   return (
     <div className="relative group bg-paw-deep border border-subtle aspect-square overflow-hidden">
-      {url && img && (
-        <img src={url} alt={row.alt_text || ''} className="w-full h-full object-cover" />
+      {previewUrl && img && (
+        <img src={previewUrl} alt={row.alt_text || ''} className="w-full h-full object-cover" />
       )}
-      {url && vid && (
-        <video src={url} className="w-full h-full object-cover" muted playsInline preload="metadata" />
+      {previewUrl && vid && (
+        <video src={previewUrl} className="w-full h-full object-cover" muted playsInline preload="metadata" />
       )}
-      {!url && (
+      {!previewUrl && (
         <div className="absolute inset-0 flex items-center justify-center text-bone-dim text-[10px] font-mono">
           loading…
         </div>
+      )}
+      {/* Download: top-left. Outer button is 44x44 for iOS tap target;
+          inner chip matches the visual weight of the × in the opposite
+          corner. Always visible on touch (no hover), fades in on hover
+          on desktop. */}
+      {downloadUrl ? (
+        <a
+          href={downloadUrl}
+          download={filename}
+          onClick={() => setDownloadError(null)}
+          aria-label={`Download ${filename}`}
+          title={`Download ${filename}`}
+          className="absolute top-0 left-0 w-11 h-11 flex items-start justify-start p-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+        >
+          <span className="w-5 h-5 flex items-center justify-center bg-paw/80 text-bone text-base leading-none hover:bg-bone hover:text-paw">
+            ↓
+          </span>
+        </a>
+      ) : (
+        <button
+          type="button"
+          disabled
+          aria-label="Preparing download"
+          className="absolute top-0 left-0 w-11 h-11 flex items-start justify-start p-1 opacity-40"
+        >
+          <span className="w-5 h-5 flex items-center justify-center bg-paw/80 text-bone text-base leading-none">
+            ↓
+          </span>
+        </button>
       )}
       <button
         type="button"
@@ -1343,6 +1484,14 @@ function MediaThumb({ row, onRemove, disabled }) {
       <div className="absolute bottom-0 inset-x-0 bg-paw/80 px-1.5 py-0.5 font-mono text-[9px] text-bone-dim opacity-0 group-hover:opacity-100 transition-opacity">
         {formatBytes(row.file_size)}
       </div>
+      {downloadError && (
+        <div
+          className="absolute inset-x-0 bottom-0 bg-rust/90 text-bone text-[9px] font-mono px-1 py-0.5 leading-tight"
+          title={downloadError}
+        >
+          Download failed
+        </div>
+      )}
     </div>
   );
 }

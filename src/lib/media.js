@@ -100,3 +100,25 @@ export async function signedUrl(path) {
   if (error) return null;
   return data?.signedUrl || null;
 }
+
+// Same as signedUrl but asks Supabase to send Content-Disposition:
+// attachment so the browser downloads instead of navigates, and uses
+// the supplied filename. Lets a plain <a href download> work even
+// though the storage host is a different origin.
+export async function signedDownloadUrl(path, filename) {
+  if (!supabase) return null;
+  const { data, error } = await supabase.storage
+    .from(BUCKET)
+    .createSignedUrl(path, 3600, { download: filename || true });
+  if (error) return null;
+  return data?.signedUrl || null;
+}
+
+// buildStoragePath prepends `${conceptId}/${Date.now()}-` to the
+// slugified name. Strip both to recover something close to the user's
+// original filename for downloads.
+export function deriveDownloadName(filePath) {
+  if (!filePath) return 'file';
+  const base = filePath.split('/').pop() || 'file';
+  return base.replace(/^\d{10,}-/, '') || 'file';
+}
