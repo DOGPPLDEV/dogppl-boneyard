@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   STATUSES,
   STATUS_LABELS,
@@ -1592,9 +1593,17 @@ function Lightbox({ items, index, onIndex, onClose }) {
     }
   }
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  // Rendered into <body> because ancestors of ConceptModal establish a
+  // containing block (transform / filter / etc.) that traps
+  // position: fixed inside the modal's scroll container.
+  const navBtnCls = 'shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center text-bone text-3xl leading-none bg-paw/60 hover:bg-paw/80 border border-mud hover:border-bone transition-colors';
+  const spacerCls = 'shrink-0 w-11 h-11';
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-paw/95 flex flex-col"
+      className="fixed inset-0 z-[100] bg-paw/95 flex flex-col"
       onClick={handleBackdropClick}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
@@ -1630,29 +1639,25 @@ function Lightbox({ items, index, onIndex, onClose }) {
         </div>
       </div>
 
+      {/* Arrows are flex siblings of the media so they sit adjacent to
+          the image edges (tight on mobile, ~64px on desktop) rather
+          than pinned to the viewport. Empty spacers preserve horizontal
+          centering when there is no prev/next. */}
       <div
-        className="flex-1 min-h-0 flex items-center justify-center relative px-2 sm:px-4"
+        className="flex-1 min-h-0 flex items-center justify-center gap-1 sm:gap-16 px-2 sm:px-4"
         onClick={handleBackdropClick}
       >
-        {canPrev && (
+        {canPrev ? (
           <button
             type="button"
             onClick={e => { e.stopPropagation(); prev(); }}
             aria-label="Previous"
-            className="absolute left-1 sm:left-3 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-bone text-3xl leading-none bg-paw/60 hover:bg-paw/80 border border-mud hover:border-bone transition-colors z-10"
+            className={navBtnCls}
           >
             ‹
           </button>
-        )}
-        {canNext && (
-          <button
-            type="button"
-            onClick={e => { e.stopPropagation(); next(); }}
-            aria-label="Next"
-            className="absolute right-1 sm:right-3 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-bone text-3xl leading-none bg-paw/60 hover:bg-paw/80 border border-mud hover:border-bone transition-colors z-10"
-          >
-            ›
-          </button>
+        ) : (
+          <div className={spacerCls} aria-hidden="true" />
         )}
 
         {!previewUrl && (
@@ -1664,7 +1669,7 @@ function Lightbox({ items, index, onIndex, onClose }) {
             src={previewUrl}
             alt={row.alt_text || filename}
             onClick={e => e.stopPropagation()}
-            className="max-w-full max-h-full object-contain"
+            className="max-w-full max-h-full object-contain min-w-0 min-h-0"
           />
         )}
         {previewUrl && vid && (
@@ -1674,15 +1679,29 @@ function Lightbox({ items, index, onIndex, onClose }) {
             controls
             playsInline
             onClick={e => e.stopPropagation()}
-            className="max-w-full max-h-full"
+            className="max-w-full max-h-full min-w-0 min-h-0"
           />
+        )}
+
+        {canNext ? (
+          <button
+            type="button"
+            onClick={e => { e.stopPropagation(); next(); }}
+            aria-label="Next"
+            className={navBtnCls}
+          >
+            ›
+          </button>
+        ) : (
+          <div className={spacerCls} aria-hidden="true" />
         )}
       </div>
 
       <div className="px-4 pb-4 pt-2 text-center font-mono text-[11px] text-bone-dim shrink-0 break-all">
         {filename}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
