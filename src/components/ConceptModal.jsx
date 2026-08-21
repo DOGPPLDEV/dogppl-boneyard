@@ -1210,6 +1210,7 @@ function MediaSection({ conceptId, conceptTitle }) {
   const [error, setError] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState(null);
+  const [lightboxIndex, setLightboxIndex] = useState(null);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -1374,10 +1375,25 @@ function MediaSection({ conceptId, conceptTitle }) {
         <div className="font-display italic text-bone-dim text-[13px] py-3">No media yet.</div>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 mt-3">
-          {items.map(row => (
-            <MediaThumb key={row.id} row={row} onRemove={() => handleRemove(row)} disabled={busy} />
+          {items.map((row, i) => (
+            <MediaThumb
+              key={row.id}
+              row={row}
+              onRemove={() => handleRemove(row)}
+              onOpen={() => setLightboxIndex(i)}
+              disabled={busy}
+            />
           ))}
         </div>
+      )}
+
+      {lightboxIndex !== null && items[lightboxIndex] && (
+        <Lightbox
+          items={items}
+          index={lightboxIndex}
+          onIndex={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
       )}
     </div>
   );
@@ -1406,7 +1422,7 @@ function slugifyForFilename(title) {
   return s || 'concept';
 }
 
-function MediaThumb({ row, onRemove, disabled }) {
+function MediaThumb({ row, onRemove, onOpen, disabled }) {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [downloadUrl, setDownloadUrl] = useState(null);
   const [downloadError, setDownloadError] = useState(null);
@@ -1431,7 +1447,16 @@ function MediaThumb({ row, onRemove, disabled }) {
   const vid = isVideo(row.file_type);
 
   return (
-    <div className="relative group bg-paw-deep border border-subtle aspect-square overflow-hidden">
+    <div
+      onClick={onOpen}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-label={`Preview ${filename}`}
+      className="relative group bg-paw-deep border border-subtle aspect-square overflow-hidden cursor-zoom-in focus:outline-none focus:ring-1 focus:ring-bone"
+    >
       {previewUrl && img && (
         <img src={previewUrl} alt={row.alt_text || ''} className="w-full h-full object-cover" />
       )}
@@ -1451,7 +1476,7 @@ function MediaThumb({ row, onRemove, disabled }) {
         <a
           href={downloadUrl}
           download={filename}
-          onClick={() => setDownloadError(null)}
+          onClick={e => { e.stopPropagation(); setDownloadError(null); }}
           aria-label={`Download ${filename}`}
           title={`Download ${filename}`}
           className="absolute top-0 left-0 w-11 h-11 flex items-start justify-start p-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
@@ -1464,6 +1489,7 @@ function MediaThumb({ row, onRemove, disabled }) {
         <button
           type="button"
           disabled
+          onClick={e => e.stopPropagation()}
           aria-label="Preparing download"
           className="absolute top-0 left-0 w-11 h-11 flex items-start justify-start p-1 opacity-40"
         >
@@ -1474,7 +1500,7 @@ function MediaThumb({ row, onRemove, disabled }) {
       )}
       <button
         type="button"
-        onClick={onRemove}
+        onClick={e => { e.stopPropagation(); onRemove(); }}
         disabled={disabled}
         aria-label="Remove media"
         className="absolute top-1 right-1 w-5 h-5 flex items-center justify-center bg-paw/80 text-bone text-base leading-none opacity-0 group-hover:opacity-100 transition-opacity hover:bg-rust"
@@ -1492,6 +1518,170 @@ function MediaThumb({ row, onRemove, disabled }) {
           Download failed
         </div>
       )}
+    </div>
+  );
+}
+
+function Lightbox({ items, index, onIndex, onClose }) {
+  const row = items[index];
+  const filename = row ? deriveDownloadName(row.file_path) : '';
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [downloadUrl, setDownloadUrl] = useState(null);
+  const touchStartRef = useRef(null);
+
+  useEffect(() => {
+    if (!row) return;
+    let cancelled = false;
+    setPreviewUrl(null);
+    setDownloadUrl(null);
+    signedUrl(row.file_path).then(u => { if (!cancelled) setPreviewUrl(u); });
+    signedDownloadUrl(row.file_path, filename).then(u => { if (!cancelled) setDownloadUrl(u); });
+    return () => { cancelled = true; };
+  }, [row?.file_path, filename]);
+
+  const canPrev = index > 0;
+  const canNext = index < items.length - 1;
+  const prev = useCallback(() => { if (canPrev) onIndex(index - 1); }, [canPrev, index, onIndex]);
+  const next = useCallback(() => { if (canNext) onIndex(index + 1); }, [canNext, index, onIndex]);
+
+  // Capture-phase + stopPropagation so Escape doesn't also close the
+  // parent ConceptModal, which has its own window-level Escape handler.
+  // Arrow keys are skipped when a video/input is focused so their native
+  // shortcuts (seek, edit) still work.
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      const active = document.activeElement;
+      const tag = active?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'VIDEO' || active?.isContentEditable) return;
+      if (e.key === 'ArrowLeft') prev();
+      else if (e.key === 'ArrowRight') next();
+    }
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose, prev, next]);
+
+  if (!row) return null;
+
+  const img = isImage(row.file_type);
+  const vid = isVideo(row.file_type);
+
+  function handleBackdropClick(e) {
+    if (e.target === e.currentTarget) onClose();
+  }
+
+  function handleTouchStart(e) {
+    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }
+  function handleTouchEnd(e) {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    // Require dominantly-horizontal motion so pinch-zoom and vertical
+    // scrolls (on tall images) don't trigger navigation.
+    if (Math.abs(dx) > 50 && Math.abs(dy) < 50) {
+      if (dx > 0) prev();
+      else next();
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-paw/95 flex flex-col"
+      onClick={handleBackdropClick}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      role="dialog"
+      aria-modal="true"
+      aria-label={filename}
+    >
+      <div className="flex items-center justify-between gap-3 px-3 py-3 shrink-0">
+        <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-bone-dim min-w-[44px]">
+          {items.length > 1 ? `${index + 1} of ${items.length}` : ''}
+        </div>
+        <div className="flex items-center gap-2">
+          {downloadUrl && (
+            <a
+              href={downloadUrl}
+              download={filename}
+              onClick={e => e.stopPropagation()}
+              className="min-h-[44px] flex items-center font-mono text-[10px] uppercase tracking-[0.18em] text-mud border border-mud hover:text-bone hover:border-bone px-3 py-2 transition-colors"
+              aria-label={`Download ${filename}`}
+              title={`Download ${filename}`}
+            >
+              ↓ Download
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={e => { e.stopPropagation(); onClose(); }}
+            aria-label="Close preview"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-bone text-2xl leading-none border border-mud hover:border-bone transition-colors"
+          >
+            ×
+          </button>
+        </div>
+      </div>
+
+      <div
+        className="flex-1 min-h-0 flex items-center justify-center relative px-2 sm:px-4"
+        onClick={handleBackdropClick}
+      >
+        {canPrev && (
+          <button
+            type="button"
+            onClick={e => { e.stopPropagation(); prev(); }}
+            aria-label="Previous"
+            className="absolute left-1 sm:left-3 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-bone text-3xl leading-none bg-paw/60 hover:bg-paw/80 border border-mud hover:border-bone transition-colors z-10"
+          >
+            ‹
+          </button>
+        )}
+        {canNext && (
+          <button
+            type="button"
+            onClick={e => { e.stopPropagation(); next(); }}
+            aria-label="Next"
+            className="absolute right-1 sm:right-3 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-bone text-3xl leading-none bg-paw/60 hover:bg-paw/80 border border-mud hover:border-bone transition-colors z-10"
+          >
+            ›
+          </button>
+        )}
+
+        {!previewUrl && (
+          <div className="text-bone-dim text-sm font-mono">Loading…</div>
+        )}
+        {previewUrl && img && (
+          <img
+            key={row.id}
+            src={previewUrl}
+            alt={row.alt_text || filename}
+            onClick={e => e.stopPropagation()}
+            className="max-w-full max-h-full object-contain"
+          />
+        )}
+        {previewUrl && vid && (
+          <video
+            key={row.id}
+            src={previewUrl}
+            controls
+            playsInline
+            onClick={e => e.stopPropagation()}
+            className="max-w-full max-h-full"
+          />
+        )}
+      </div>
+
+      <div className="px-4 pb-4 pt-2 text-center font-mono text-[11px] text-bone-dim shrink-0 break-all">
+        {filename}
+      </div>
     </div>
   );
 }
