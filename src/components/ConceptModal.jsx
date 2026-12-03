@@ -1878,6 +1878,48 @@ function AssetLinksField({ value, onChange }) {
   );
 }
 
+function GetLinkButton({ concept }) {
+  const [copied, setCopied] = useState(false);
+  function copyLink() {
+    const url = `${window.location.origin}/?concept=${concept.id}`;
+    navigator.clipboard.writeText(url).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }
+  return (
+    <button
+      type="button"
+      onClick={copyLink}
+      title="Copy a direct link to this concept"
+      className="font-mono text-[10px] uppercase tracking-[0.18em] text-mud border border-mud px-3 py-1.5 hover:text-bone hover:border-bone transition-colors whitespace-nowrap"
+    >
+      {copied ? '✓ Copied' : '⌁ Get Link'}
+    </button>
+  );
+}
+
+function AssetLinksField({ value, onChange }) {
+  const links = (value || '').split('\n').map(l => l.trim()).filter(Boolean).map(raw => ({ raw, href: toOpenableHref(raw) })).filter(l => l.href);
+  return (
+    <div>
+      <Textarea value={value} onChange={onChange} placeholder="Drive folder, Figma, footage, scripts…" rows={3} />
+      {links.length > 0 && (
+        <div className="mt-1.5 flex flex-col gap-1">
+          {links.map((l, i) => (
+            <a key={i} href={l.href} target="_blank" rel="noopener noreferrer"
+              className="font-mono text-[10px] text-mud hover:text-bone flex items-center gap-1.5 min-w-0"
+            >
+              <span className="shrink-0">↗</span>
+              <span className="truncate">{l.raw}</span>
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RequestRow({ request, userMap, highlight }) {
   const requester = displayNameFor(userMap, request.requested_by) || '—';
   const isOpen = request.status === 'open';
