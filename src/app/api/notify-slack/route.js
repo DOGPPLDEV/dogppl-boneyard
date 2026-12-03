@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { createQuarryRock, rockTitle } from '@/lib/quarry';
 
 // Slack incoming webhook URL. Set in Vercel project settings as
 // SLACK_WEBHOOK_URL (production, preview, and development scopes).
@@ -98,7 +99,21 @@ export async function POST(request) {
     );
   }
 
-  return NextResponse.json({ ok: true });
+  // Also drop the request into The Quarry as its own rock. Non-fatal:
+  // the Slack ping above already went out, so a Quarry hiccup is logged
+  // and reported but never fails the request.
+  let quarry = { skipped: true };
+  if (requestType === 'assets') {
+    quarry = await createQuarryRock({
+      title: rockTitle(conceptTitle),
+      dueDate: assetDueDate,
+      link: deepLink,
+      linkLabel: `Open ${displayId} in Boneyard`,
+    });
+    if (quarry.error) console.error('[quarry]', quarry.error);
+  }
+
+  return NextResponse.json({ ok: true, quarry });
 }
 
 // Render a YYYY-MM-DD date (as stored on concept_details.asset_due_date)
