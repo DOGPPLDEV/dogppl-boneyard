@@ -7,25 +7,68 @@
 // Configure in Vercel (all scopes). If any required value is missing the
 // helper quietly skips, so the existing Slack ping keeps working.
 //
-//   SLACK_LISTS_TOKEN      Slack token with the lists:write scope
+//   SLACK_LISTS_TOKEN      Slack token with lists:read and lists:write
 //   QUARRY_LIST_ID         ID of The Quarry list (starts with F)
-//   QUARRY_COL_NAME        column_id of the Name column
-//   QUARRY_COL_ASSIGNEE    column_id of the Assignee column
-//   QUARRY_COL_DUE         column_id of the Due Date column
-//   QUARRY_COL_LINK        (optional) column_id of a Link column
 //   QUARRY_ASSIGNEE_ID     (optional) Slack user ID, defaults to Alex
+//   QUARRY_COL_*           (optional) override the auto-detected column
+//                          IDs: NAME, ASSIGNEE, DUE, LINK
 //
-// Run `node scripts/quarry-columns.mjs` to print the column IDs.
+// `node scripts/quarry-columns.mjs` prints the list's columns.
 
 const SLACK_API = 'https://slack.com/api/slackLists.items.create';
 const DEFAULT_ASSIGNEE = 'UE619CAEL'; // Alex
 
 export function quarryConfigured() {
-  return Boolean(
-    process.env.SLACK_LISTS_TOKEN &&
-    process.env.QUARRY_LIST_ID &&
-    process.env.QUARRY_COL_NAME,
-  );
+  return Boolean(process.env.SLACK_LISTS_TOKEN && process.env.QUARRY_LIST_ID);
+}
+
+// Column IDs come from env when set; otherwise they are read once from
+// the list's own schema (via any existing item) and cached for the life
+// of the server: primary text column = Name, first user column =
+// Assignee, first date column = Due Date, first link column = Link.
+let cachedColumns = null;
+
+async function slack(method, payload) {
+  const res = await fetch(`https://slack.com/api/${method}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      Authorization: `Bearer ${process.env.SLACK_LISTS_TOKEN}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json();
+  if (!body.ok) throw new Error(`${method}: ${body.error || res.status}`);
+  return body;
+}
+
+export async function readQuarrySchema() {
+  const listId = process.env.QUARRY_LIST_ID;
+  const list = await slack('slackLists.items.list', { list_id: listId, limit: 1 });
+  const anyItem = list.items?.[0];
+  if (!anyItem) throw new Error('The Quarry needs at least one item to read its columns');
+  const info = await slack('slackLists.items.info', { list_id: listId, id: anyItem.id });
+  return info.list?.list_metadata?.schema || [];
+}
+
+async function resolveColumns() {
+  const env = process.env;
+  if (env.QUARRY_COL_NAME) {
+    return {
+      name: env.QUARRY_COL_NAME,
+      assignee: env.QUARRY_COL_ASSIGNEE,
+      due: env.QUARRY_COL_DUE,
+      link: env.QUARRY_COL_LINK,
+    };
+  }
+  if (cachedColumns) return cachedColumns;
+
+  const schema = await readQuarrySchema();
+  const first = (type) => schema.find((c) => c.type === type)?.id;
+  const name = schema.find((c) => c.is_primary_column)?.id || first('text');
+  if (!name) throw new Error('Could not find the Name column in The Quarry');
+  cachedColumns = { name, assignee: first('user'), due: first('date'), link: first('link') };
+  return cachedColumns;
 }
 
 // Rocks start with a verb. Asset requests are things Alex makes.
@@ -38,9 +81,16 @@ export async function createQuarryRock({ title, dueDate, link, linkLabel }) {
   if (!quarryConfigured()) return { skipped: true };
 
   const env = process.env;
+  let cols;
+  try {
+    cols = await resolveColumns();
+  } catch (err) {
+    return { error: `Quarry setup: ${err?.message || String(err)}` };
+  }
+
   const fields = [
     {
-      column_id: env.QUARRY_COL_NAME,
+      column_id: cols.name,
       rich_text: [
         {
           type: 'rich_text',
@@ -52,21 +102,21 @@ export async function createQuarryRock({ title, dueDate, link, linkLabel }) {
     },
   ];
 
-  if (env.QUARRY_COL_ASSIGNEE) {
+  if (cols.assignee) {
     fields.push({
-      column_id: env.QUARRY_COL_ASSIGNEE,
+      column_id: cols.assignee,
       user: [env.QUARRY_ASSIGNEE_ID || DEFAULT_ASSIGNEE],
     });
   }
 
   const due = isoDate(dueDate);
-  if (env.QUARRY_COL_DUE && due) {
-    fields.push({ column_id: env.QUARRY_COL_DUE, date: [due] });
+  if (cols.due && due) {
+    fields.push({ column_id: cols.due, date: [due] });
   }
 
-  if (env.QUARRY_COL_LINK && link) {
+  if (cols.link && link) {
     fields.push({
-      column_id: env.QUARRY_COL_LINK,
+      column_id: cols.link,
       link: [{ original_url: link, display_as_url: false, display_name: linkLabel || 'Open in Boneyard' }],
     });
   }
