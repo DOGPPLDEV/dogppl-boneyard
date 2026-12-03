@@ -64,10 +64,17 @@ async function resolveColumns() {
   if (cachedColumns) return cachedColumns;
 
   const schema = await readQuarrySchema();
-  const first = (type) => schema.find((c) => c.type === type)?.id;
-  const name = schema.find((c) => c.is_primary_column)?.id || first('text');
+  // To-do style lists use special column types (todo_assignee,
+  // todo_due_date) for their built-in Assignee and Due Date columns, so
+  // match on type or key rather than only the plain "user"/"date" types.
+  const find = (test) => schema.find(test)?.id;
+  const name = find((c) => c.is_primary_column) || find((c) => c.type === 'text');
   if (!name) throw new Error('Could not find the Name column in The Quarry');
-  cachedColumns = { name, assignee: first('user'), due: first('date'), link: first('link') };
+  const assignee = find((c) => /assignee/i.test(`${c.type} ${c.key}`)) || find((c) => c.type === 'user');
+  const due = find((c) => /due/i.test(`${c.type} ${c.key}`)) || find((c) => c.type === 'date');
+  const link = find((c) => c.type === 'link');
+  cachedColumns = { name, assignee, due, link };
+  console.log('[quarry] columns', JSON.stringify(schema.map((c) => [c.id, c.type, c.key])), JSON.stringify(cachedColumns));
   return cachedColumns;
 }
 
