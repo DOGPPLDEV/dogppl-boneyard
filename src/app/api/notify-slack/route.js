@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createQuarryRock, rockTitle } from '@/lib/quarry';
+import { ensureQuarryRock } from '@/lib/quarry';
 
 // Slack incoming webhook URL. Set in Vercel project settings as
 // SLACK_WEBHOOK_URL (production, preview, and development scopes).
@@ -104,8 +104,9 @@ export async function POST(request) {
   // and reported but never fails the request.
   let quarry = { skipped: true };
   if (requestType === 'assets') {
-    quarry = await createQuarryRock({
-      title: rockTitle(conceptTitle),
+    quarry = await ensureQuarryRock({
+      conceptId,
+      conceptTitle,
       dueDate: assetDueDate,
       link: deepLink,
       linkLabel: `Open ${displayId} in Boneyard`,

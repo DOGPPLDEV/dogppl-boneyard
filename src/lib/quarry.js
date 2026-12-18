@@ -159,3 +159,51 @@ function isoDate(value) {
   const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(value));
   return m ? m[1] : null;
 }
+
+// ---------------------------------------------------------------------
+// One rock per Boneyard idea. Before creating, look through The Quarry
+// for a rock that already links back to this idea (by its ID, or by the
+// title-style link ?concept=<title>) so repeated saves never duplicate.
+const knownRockConcepts = new Set();
+
+async function findRockForConcept(conceptId, conceptTitle) {
+  const listId = process.env.QUARRY_LIST_ID;
+  const needles = [conceptId];
+  if (conceptTitle) {
+    needles.push(`concept=${encodeURIComponent(conceptTitle)}`.toLowerCase());
+  }
+  let cursor;
+  for (let page = 0; page < 20; page++) {
+    const body = await slack('slackLists.items.list', {
+      list_id: listId,
+      limit: 100,
+      ...(cursor ? { cursor } : {}),
+    });
+    for (const item of body.items || []) {
+      const text = JSON.stringify(item).toLowerCase();
+      if (needles.some((n) => n && text.includes(n.toLowerCase()))) return item.id;
+    }
+    cursor = body.response_metadata?.next_cursor;
+    if (!cursor) break;
+  }
+  return null;
+}
+
+// Creates the rock for an idea unless one already exists.
+export async function ensureQuarryRock({ conceptId, conceptTitle, dueDate, link, linkLabel }) {
+  if (!quarryConfigured()) return { skipped: true };
+  if (!conceptId) return { error: 'conceptId required' };
+  if (knownRockConcepts.has(conceptId)) return { exists: true };
+  try {
+    const existing = await findRockForConcept(conceptId, conceptTitle);
+    if (existing) {
+      knownRockConcepts.add(conceptId);
+      return { exists: true, itemId: existing };
+    }
+  } catch (err) {
+    return { error: `Quarry lookup: ${err?.message || String(err)}` };
+  }
+  const res = await createQuarryRock({ title: rockTitle(conceptTitle), dueDate, link, linkLabel });
+  if (res.ok) knownRockConcepts.add(conceptId);
+  return res;
+}

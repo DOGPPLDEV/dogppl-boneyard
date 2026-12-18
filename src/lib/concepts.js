@@ -266,6 +266,33 @@ export function genConceptId() {
   return `c-${rand}`;
 }
 
+// After any save that carries an Asset due date, ask the server to make
+// sure The Quarry has a rock for this idea. Fire-and-forget; the server
+// skips ideas that already have one. Each idea is only checked once per
+// page load so auto-save doesn't hit Slack on every keystroke.
+const quarrySynced = new Set();
+function syncQuarryRock(row) {
+  if (typeof window === 'undefined') return;
+  const id = row?.id;
+  if (!id || !row?.asset_due_date || !row?.title || row?.is_archived) return;
+  // Only upcoming work: an old idea with a past due date stays out.
+  const today = new Date().toLocaleDateString('en-CA');
+  if (String(row.asset_due_date).slice(0, 10) < today) return;
+  const key = `${id}:${row.asset_due_date}`;
+  if (quarrySynced.has(key)) return;
+  quarrySynced.add(key);
+  fetch('/api/quarry-sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      conceptId: id,
+      conceptTitle: row.title,
+      assetDueDate: row.asset_due_date,
+      appOrigin: window.location.origin,
+    }),
+  }).catch(() => {});
+}
+
 export async function saveConcept(detail, { isNew = false } = {}) {
   if (!supabase) return { error: null };
   const { data: userData } = await supabase.auth.getUser();
@@ -276,7 +303,9 @@ export async function saveConcept(detail, { isNew = false } = {}) {
     updated_by: uid,
   };
   if (isNew && uid) payload.created_by = uid;
-  return await supabase.from('concept_details').upsert(payload);
+  const result = await supabase.from('concept_details').upsert(payload);
+  if (!result.error) syncQuarryRock(payload);
+  return result;
 }
 
 // Partial UPDATE used by the modal's debounced auto-save. Distinct from
@@ -299,7 +328,9 @@ export async function autoSaveConcept(conceptId, fields) {
     updated_at: new Date().toISOString(),
     updated_by: uid,
   };
-  return await supabase.from('concept_details').update(payload).eq('id', conceptId);
+  const result = await supabase.from('concept_details').update(payload).eq('id', conceptId);
+  if (!result.error) syncQuarryRock({ id: conceptId, ...fields });
+  return result;
 }
 
 // Load prior snapshots for a concept, oldest first so the modal can
