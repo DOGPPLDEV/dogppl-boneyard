@@ -104,10 +104,14 @@ function Vault() {
   useEffect(() => {
     if (!wantedConceptId || loading) return;
     if (autoOpenedFor.current === wantedConceptId) return;
-    const exists = concepts.some(c => c.id === wantedConceptId);
-    if (exists) {
+    // Accept a concept UUID, or a concept title (used by Quarry rocks
+    // that link back here, since titles are readable and stable).
+    const norm = s => (s || '').trim().toLowerCase();
+    const match = concepts.find(c => c.id === wantedConceptId)
+      || concepts.find(c => norm(c.title) === norm(wantedConceptId));
+    if (match) {
       autoOpenedFor.current = wantedConceptId;
-      openExisting(wantedConceptId);
+      openExisting(match.id);
     }
   }, [wantedConceptId, loading, concepts]);
 
