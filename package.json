@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@sentry/nextjs": "^10.53.1",
+    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.45.0",
     "jszip": "^3.10.1",
     "next": "^15.0.0",

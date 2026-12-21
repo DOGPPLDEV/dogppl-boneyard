@@ -70,12 +70,6 @@ function Vault() {
     });
   }
 
-  async function signOut() {
-    if (!supabase) return;
-    await supabase.auth.signOut();
-    // AuthGate will observe the session change and swap back to the Login screen.
-  }
-
   async function refresh() {
     setLoading(true);
     try {
@@ -175,7 +169,6 @@ function Vault() {
         concepts={concepts}
         onAddConcept={openNew}
         currentUserLabel={displayNameFor(userMap, currentUserId)}
-        onSignOut={signOut}
         collapsed={headerCollapsed}
         onToggleCollapsed={toggleHeaderCollapsed}
       />

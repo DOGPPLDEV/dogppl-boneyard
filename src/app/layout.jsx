@@ -1,4 +1,5 @@
 import './globals.css';
+import DenBar from '@/components/DenBar';
 import { Fraunces, Inter_Tight, JetBrains_Mono } from 'next/font/google';
 
 const fraunces = Fraunces({
@@ -38,7 +39,10 @@ export const viewport = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${fraunces.variable} ${interTight.variable} ${jetbrainsMono.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <DenBar />
+      </body>
     </html>
   );
 }
