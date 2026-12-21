@@ -50,7 +50,7 @@
 html, body {
   background: var(--paw);
   color: var(--bone);
-  font-family: var(--font-body, 'Inter Tight', -apple-system, sans-serif);
+  font-family: var(--font-body, 'Irvin Sans', -apple-system, sans-serif);
   font-size: 15px;
   line-height: 1.5;
   min-height: 100vh;
@@ -67,8 +67,8 @@ body {
 }
 
 /* Display / italic Boneyard "B" word in the header */
-.display       { font-family: var(--font-display, 'Fraunces', Georgia, serif); }
-.mono          { font-family: var(--font-mono, 'JetBrains Mono', monospace); }
+.display       { font-family: var(--font-display, 'Perfectly Nineties', Georgia, serif); }
+.mono          { font-family: var(--font-mono, 'GT America Mono', monospace); }
 .opsz-144      { font-variation-settings: "opsz" 144; }
 .opsz-72       { font-variation-settings: "opsz" 72; }
 .opsz-48       { font-variation-settings: "opsz" 48; }
