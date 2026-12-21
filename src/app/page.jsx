@@ -30,7 +30,7 @@ function Vault() {
   const [priorityIds, setPriorityIds] = useState(new Set());
   const [userMap, setUserMap] = useState({});
   const [currentUserId, setCurrentUserId] = useState(null);
-  const [headerCollapsed, setHeaderCollapsed] = useState(false);
+  const [headerCollapsed, setHeaderCollapsed] = useState(true); // stats start hidden for a cleaner page
   const [filters, setFilters] = useState({ pillar: [], status: 'all', tier: 'all', scheduled: 'all', archive: 'active', prioritizing: false, sort: 'newest' });
   const [archiveBusyId, setArchiveBusyId] = useState(null);
   const [search, setSearch] = useState('');
@@ -54,7 +54,7 @@ function Vault() {
     if (!currentUserId) return;
     try {
       const stored = localStorage.getItem(`boneyard:header-collapsed:${currentUserId}`);
-      if (stored === '1') setHeaderCollapsed(true);
+      if (stored === '0') setHeaderCollapsed(false);
     } catch { /* localStorage disabled — ignore */ }
   }, [currentUserId]);
 
